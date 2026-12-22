@@ -1434,6 +1434,29 @@
       exportExternalAiTaskPack(k);
       return;
     }
+    const extCopy = e.target.closest?.('[data-ai-ext-copy-prompt]');
+    if (extCopy) {
+      const text = '请你根据我发给你的数据包，按照数据包的要求完成知识点和考点的整理，同时，你需要下载 https://github.com/muhan-ad/xdyou-course-reply 的 skills/study-guide-pdf.zip（直链：https://raw.githubusercontent.com/muhan-ad/xdyou-course-reply/main/skills/study-guide-pdf.zip）的skill，根据skill为我生成符合要求的pdf文件，如果有多个数据包任务，你可以开启子agent同时进行。';
+      const fallbackCopy = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch {}
+        ta.remove();
+        return ok;
+      };
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast('已复制外部 AI 提示词，把导出的数据包发给 AI 并粘贴即可', 'success'))
+          .catch(() => showToast(fallbackCopy() ? '已复制外部 AI 提示词，把导出的数据包发给 AI 并粘贴即可' : '复制失败，请手动复制', fallbackCopy() ? 'success' : 'error'));
+      } else {
+        showToast(fallbackCopy() ? '已复制外部 AI 提示词，把导出的数据包发给 AI 并粘贴即可' : '复制失败，请手动复制', fallbackCopy() ? 'success' : 'error');
+      }
+      return;
+    }
     const extImp = e.target.closest?.('[data-ai-ext-import]');
     if (extImp) {
       const k = extImp.dataset.aiExtImport;

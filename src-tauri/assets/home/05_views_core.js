@@ -446,10 +446,12 @@
           ${mod.running ? `<button id="xrh-ai-cancel-${kind}" type="button" class="xrh-btn xrh-btn-secondary">取消生成</button>` : ''}
           ${!mod.running && mod.resultMd ? `<button id="xrh-ai-export-as-${kind}" type="button" class="xrh-btn xrh-btn-secondary">另存为…</button>` : ''}
           <button type="button" class="xrh-btn xrh-btn-secondary" data-ai-ext-export="${kind}" ${mod.selectedIds.length === 0 ? 'disabled' : ''}>导出给外部 AI</button>
+          <button type="button" class="xrh-btn xrh-btn-secondary" data-ai-ext-copy-prompt="${kind}">一键复制提示词</button>
           <button type="button" class="xrh-btn xrh-btn-secondary" data-ai-ext-import="${kind}">导入外部 AI 结果</button>
           <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" id="xrh-ai-open-cfg-${kind}">配置 AI 模型</button>
           ${mod.running && !mod.reasoningMd ? `<span id="xrh-ai-${kind}-progress" class="xrh-ai-progress-txt">${escapeHtml(mod.progressText)}</span>` : ''}
-        </div>`;
+        </div>
+        <div style="margin-top:6px;font-size:12px;color:#71717a;">提示：把导出的数据包发给 AI，并复制提示词即可。</div>`;
 
     const focusedTask = (mod.queue || []).find((t) => t.isFocused);
     const failedBannerHtml = focusedTask && focusedTask.status === 'error'
