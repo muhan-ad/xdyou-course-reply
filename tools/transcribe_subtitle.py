@@ -219,9 +219,47 @@ def run_local_faster_whisper(source: str, out_vtt: Path, model_req: str, models_
 
     emit("transcribe", 12, "正在流式识别语音并生成时间戳…")
 
-    def _run_transcribe(active_model):
+    def _extract_wav_tolerant(src_url: str, wav_path: Path) -> None:
+        """Fallback: decode audio to 16kHz mono WAV while skipping corrupt packets."""
+        import av  # type: ignore
+
+        in_container = av.open(src_url, options={"reconnect": "1", "reconnect_streamed": "1", "reconnect_delay_max": "3"})
+        try:
+            if not in_container.streams.audio:
+                raise RuntimeError("视频中没有音轨")
+            a_stream = in_container.streams.audio[0]
+            out_container = av.open(str(wav_path), mode="w")
+            try:
+                out_stream = out_container.add_stream("pcm_s16le", rate=16000)
+                out_stream.layout = "mono"
+                resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+                for packet in in_container.demux(a_stream):
+                    if packet.dts is None:
+                        continue
+                    try:
+                        frames = packet.decode()
+                    except Exception:
+                        continue
+                    for frame in frames:
+                        try:
+                            resampled = resampler.resample(frame)
+                            if not isinstance(resampled, list):
+                                resampled = [resampled]
+                            for rf in resampled:
+                                for out_pkt in out_stream.encode(rf):
+                                    out_container.mux(out_pkt)
+                        except Exception:
+                            continue
+                for out_pkt in out_stream.encode(None):
+                    out_container.mux(out_pkt)
+            finally:
+                out_container.close()
+        finally:
+            in_container.close()
+
+    def _run_transcribe(active_model, media_source=None):
         segs, inf = active_model.transcribe(
-            source,
+            media_source if media_source is not None else source,
             beam_size=5,
             vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 500},
@@ -258,7 +296,20 @@ def run_local_faster_whisper(source: str, out_vtt: Path, model_req: str, models_
                 code="missing_cuda_libs",
             )
             return 1
-        raise
+        if any(k in err_low for k in ("avcodec_send_packet", "operation not permitted", "invalid data", "errno 1")):
+            emit("transcribe", 10, "检测到音频异常数据包，正在启用容错模式跳过坏包重试…")
+            tmp_wav = Path(tempfile.gettempdir()) / f"xrh_sub_tol_{os.getpid()}.wav"
+            try:
+                _extract_wav_tolerant(source, tmp_wav)
+                lines, count = _run_transcribe(model, str(tmp_wav))
+            finally:
+                try:
+                    if tmp_wav.exists():
+                        tmp_wav.unlink()
+                except Exception:
+                    pass
+        else:
+            raise
 
     out_vtt.parent.mkdir(parents=True, exist_ok=True)
     out_vtt.write_text("\n".join(lines), encoding="utf-8")

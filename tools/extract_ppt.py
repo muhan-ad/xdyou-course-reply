@@ -322,6 +322,9 @@ def _extract_segment(
     last_stable_title: Optional[np.ndarray] = None
     last_stable_ts = 0.0
     last_brief_edge: Optional[np.ndarray] = None
+    change_times: List[float] = []  # rolling timestamps of scene jumps for video-segment suppression
+    in_video_segment = False
+    video_settle_since: Optional[float] = None
 
     frame_idx = start_frame
     processed = 0
@@ -361,13 +364,29 @@ def _extract_segment(
             diff = frame_diff_ratio(last_gray, gray)
             if diff < 0.008:
                 stable_count += 1
+                if in_video_segment:
+                    if video_settle_since is None:
+                        video_settle_since = ts
+                    elif (ts - video_settle_since) >= 3.0:
+                        in_video_segment = False
+                        video_settle_since = None
+                        change_times.clear()
             else:
+                video_settle_since = None
+                if diff >= 0.025:
+                    change_times.append(ts)
+                    cutoff = ts - 12.0
+                    change_times = [t for t in change_times if t >= cutoff]
+                    if len(change_times) >= 5:
+                        in_video_segment = True
                 if (
                     keep_brief
-                    and stable_count == 1
+                    and not in_video_segment
+                    and stable_count >= 2
+                    and stable_count < stable_needed
                     and last_stable_frame is not None
                     and last_stable_edge is not None
-                    and sharpness > 80.0
+                    and sharpness > 95.0
                 ):
                     is_dup = False
                     if current_slide is not None:
@@ -398,7 +417,7 @@ def _extract_segment(
         last_stable_title = title_edge
         last_stable_ts = ts
 
-        if stable_count >= stable_needed:
+        if stable_count >= stable_needed and not in_video_segment:
             if current_slide is None:
                 current_slide = SlideRecord(
                     image=frame.copy(),

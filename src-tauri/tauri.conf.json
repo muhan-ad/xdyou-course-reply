@@ -14,10 +14,22 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "../tools/extract_ppt.py": "tools/extract_ppt.py",
+      "../tools/transcribe_subtitle.py": "tools/transcribe_subtitle.py",
+      "../tools/requirements.txt": "tools/requirements.txt"
+    },
+    "windows": {
+      "nsis": {
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

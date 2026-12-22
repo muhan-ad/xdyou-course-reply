@@ -2,8 +2,9 @@
 src-tauri/target/
 src-tauri/gen/schemas/
 
-# Built executables
+# Built executables / release bundles
 release-app/*.exe
+release-dist/
 *.exe
 *.dll
 *.pdb
