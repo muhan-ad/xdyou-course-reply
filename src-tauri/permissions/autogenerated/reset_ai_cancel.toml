@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reset-ai-cancel"
+description = "Enables the reset_ai_cancel command without any pre-configured scope."
+commands.allow = ["reset_ai_cancel"]
+
+[[permission]]
+identifier = "deny-reset-ai-cancel"
+description = "Denies the reset_ai_cancel command without any pre-configured scope."
+commands.deny = ["reset_ai_cancel"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-watch-progress"
+description = "Enables the load_watch_progress command without any pre-configured scope."
+commands.allow = ["load_watch_progress"]
+
+[[permission]]
+identifier = "deny-load-watch-progress"
+description = "Denies the load_watch_progress command without any pre-configured scope."
+commands.deny = ["load_watch_progress"]

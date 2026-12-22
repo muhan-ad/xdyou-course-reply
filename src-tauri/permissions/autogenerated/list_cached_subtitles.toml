@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-cached-subtitles"
+description = "Enables the list_cached_subtitles command without any pre-configured scope."
+commands.allow = ["list_cached_subtitles"]
+
+[[permission]]
+identifier = "deny-list-cached-subtitles"
+description = "Denies the list_cached_subtitles command without any pre-configured scope."
+commands.deny = ["list_cached_subtitles"]

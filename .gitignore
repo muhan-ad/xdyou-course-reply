@@ -1,0 +1,26 @@
+# Rust / Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Built executables
+release-app/*.exe
+*.exe
+*.dll
+*.pdb
+
+# Python cache
+**/__pycache__/
+*.py[cod]
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Logs / temp / local backups
+*.log
+*.tmp
+*.bak
+*.zip

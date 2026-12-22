@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ai-filter-ppt-slides"
+description = "Enables the ai_filter_ppt_slides command without any pre-configured scope."
+commands.allow = ["ai_filter_ppt_slides"]
+
+[[permission]]
+identifier = "deny-ai-filter-ppt-slides"
+description = "Denies the ai_filter_ppt_slides command without any pre-configured scope."
+commands.deny = ["ai_filter_ppt_slides"]

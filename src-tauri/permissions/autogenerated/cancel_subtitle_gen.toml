@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-subtitle-gen"
+description = "Enables the cancel_subtitle_gen command without any pre-configured scope."
+commands.allow = ["cancel_subtitle_gen"]
+
+[[permission]]
+identifier = "deny-cancel-subtitle-gen"
+description = "Denies the cancel_subtitle_gen command without any pre-configured scope."
+commands.deny = ["cancel_subtitle_gen"]

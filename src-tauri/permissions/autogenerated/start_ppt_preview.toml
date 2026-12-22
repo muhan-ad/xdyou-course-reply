@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-ppt-preview"
+description = "Enables the start_ppt_preview command without any pre-configured scope."
+commands.allow = ["start_ppt_preview"]
+
+[[permission]]
+identifier = "deny-start-ppt-preview"
+description = "Denies the start_ppt_preview command without any pre-configured scope."
+commands.deny = ["start_ppt_preview"]

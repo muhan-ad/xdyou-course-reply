@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-bg-subtitle-status"
+description = "Enables the clear_bg_subtitle_status command without any pre-configured scope."
+commands.allow = ["clear_bg_subtitle_status"]
+
+[[permission]]
+identifier = "deny-clear-bg-subtitle-status"
+description = "Denies the clear_bg_subtitle_status command without any pre-configured scope."
+commands.deny = ["clear_bg_subtitle_status"]

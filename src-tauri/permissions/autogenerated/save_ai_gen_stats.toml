@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-ai-gen-stats"
+description = "Enables the save_ai_gen_stats command without any pre-configured scope."
+commands.allow = ["save_ai_gen_stats"]
+
+[[permission]]
+identifier = "deny-save-ai-gen-stats"
+description = "Denies the save_ai_gen_stats command without any pre-configured scope."
+commands.deny = ["save_ai_gen_stats"]

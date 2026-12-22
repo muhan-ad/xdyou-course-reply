@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-courses-cache"
+description = "Enables the load_courses_cache command without any pre-configured scope."
+commands.allow = ["load_courses_cache"]
+
+[[permission]]
+identifier = "deny-load-courses-cache"
+description = "Denies the load_courses_cache command without any pre-configured scope."
+commands.deny = ["load_courses_cache"]

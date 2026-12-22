@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-cuda-libs"
+description = "Enables the install_cuda_libs command without any pre-configured scope."
+commands.allow = ["install_cuda_libs"]
+
+[[permission]]
+identifier = "deny-install-cuda-libs"
+description = "Denies the install_cuda_libs command without any pre-configured scope."
+commands.deny = ["install_cuda_libs"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-bg-ai-status"
+description = "Enables the clear_bg_ai_status command without any pre-configured scope."
+commands.allow = ["clear_bg_ai_status"]
+
+[[permission]]
+identifier = "deny-clear-bg-ai-status"
+description = "Denies the clear_bg_ai_status command without any pre-configured scope."
+commands.deny = ["clear_bg_ai_status"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-ppt-extract"
+description = "Enables the run_ppt_extract command without any pre-configured scope."
+commands.allow = ["run_ppt_extract"]
+
+[[permission]]
+identifier = "deny-run-ppt-extract"
+description = "Denies the run_ppt_extract command without any pre-configured scope."
+commands.deny = ["run_ppt_extract"]

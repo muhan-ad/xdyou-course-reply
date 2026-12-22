@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-ppt-filter-pack"
+description = "Enables the export_ppt_filter_pack command without any pre-configured scope."
+commands.allow = ["export_ppt_filter_pack"]
+
+[[permission]]
+identifier = "deny-export-ppt-filter-pack"
+description = "Denies the export_ppt_filter_pack command without any pre-configured scope."
+commands.deny = ["export_ppt_filter_pack"]

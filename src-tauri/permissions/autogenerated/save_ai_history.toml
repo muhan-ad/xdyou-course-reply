@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-ai-history"
+description = "Enables the save_ai_history command without any pre-configured scope."
+commands.allow = ["save_ai_history"]
+
+[[permission]]
+identifier = "deny-save-ai-history"
+description = "Denies the save_ai_history command without any pre-configured scope."
+commands.deny = ["save_ai_history"]

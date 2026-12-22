@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-bg-ai-batch"
+description = "Enables the start_bg_ai_batch command without any pre-configured scope."
+commands.allow = ["start_bg_ai_batch"]
+
+[[permission]]
+identifier = "deny-start-bg-ai-batch"
+description = "Denies the start_bg_ai_batch command without any pre-configured scope."
+commands.deny = ["start_bg_ai_batch"]

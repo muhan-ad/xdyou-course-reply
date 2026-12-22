@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-subtitle-deps"
+description = "Enables the install_subtitle_deps command without any pre-configured scope."
+commands.allow = ["install_subtitle_deps"]
+
+[[permission]]
+identifier = "deny-install-subtitle-deps"
+description = "Denies the install_subtitle_deps command without any pre-configured scope."
+commands.deny = ["install_subtitle_deps"]

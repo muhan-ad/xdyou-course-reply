@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-and-read-ppt-filter-result"
+description = "Enables the pick_and_read_ppt_filter_result command without any pre-configured scope."
+commands.allow = ["pick_and_read_ppt_filter_result"]
+
+[[permission]]
+identifier = "deny-pick-and-read-ppt-filter-result"
+description = "Denies the pick_and_read_ppt_filter_result command without any pre-configured scope."
+commands.deny = ["pick_and_read_ppt_filter_result"]

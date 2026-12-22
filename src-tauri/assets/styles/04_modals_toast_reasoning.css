@@ -1,0 +1,304 @@
+/* ==================== shadcn AlertDialog (Refresh Confirm) ==================== */
+.xrh-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483550;
+  background: rgba(9, 9, 11, 0.4);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.xrh-confirm-dialog {
+  width: 400px;
+  max-width: 92vw;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  padding: 22px 24px;
+  box-shadow: 0 20px 50px rgba(9, 9, 11, 0.22);
+}
+
+.xrh-confirm-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #09090b;
+  letter-spacing: -0.015em;
+}
+
+.xrh-confirm-desc {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: #71717a;
+  line-height: 1.5;
+}
+
+.xrh-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Clean AI waiting loader & locked form state */
+.xrh-ai-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.xrh-ai-waiting-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #52525b;
+  margin-bottom: 2px;
+}
+
+.xrh-mini-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #e4e4e7;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: xrh-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.is-locked {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Collapsible streaming reasoning block */
+.xrh-ai-reason {
+  background: #fafafa;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.xrh-ai-reason summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: #52525b;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.xrh-ai-reason-body {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid #e4e4e7;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #71717a;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+/* Token usage stats */
+.xrh-usage-bar,
+.xrh-usage-card {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: #fafafa;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #52525b;
+  font-variant-numeric: tabular-nums;
+}
+
+.xrh-usage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.xrh-usage-title {
+  font-weight: 600;
+  color: #09090b;
+}
+
+.xrh-usage-bar strong,
+.xrh-usage-nums strong {
+  color: #09090b;
+}
+
+.xrh-usage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-top: 1px solid #f4f4f5;
+}
+
+.xrh-usage-row:first-of-type {
+  border-top: none;
+}
+
+.xrh-usage-name {
+  font-weight: 500;
+  color: #3f3f46;
+}
+
+/* ==================== Sonner / shadcn Floating Toast (Top-Right) ==================== */
+.xrh-toast-pop {
+  position: fixed;
+  top: 46px;
+  right: 20px;
+  z-index: 2147483700;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 440px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  box-shadow: 0 12px 32px rgba(9, 9, 11, 0.14);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  font-size: 13px;
+  color: #09090b;
+  animation: xrhToastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.xrh-toast-pop.is-leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@keyframes xrhToastIn {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.xrh-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #10b981;
+  flex-shrink: 0;
+}
+
+.xrh-toast-pop.is-error .xrh-toast-dot {
+  background: #ef4444;
+}
+
+.xrh-toast-msg {
+  word-break: break-all;
+  line-height: 1.4;
+}
+
+.xrh-toast-close {
+  margin-left: 4px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #71717a;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.xrh-toast-close:hover {
+  background: #f4f4f5;
+  color: #09090b;
+}
+
+/* ==================== Ant Design X / Vercel AI SDK Reasoning Card ==================== */
+.xrh-reason-card {
+  border-radius: 10px;
+  background: #fafafa;
+  border: 1px solid #e4e4e7;
+  margin-bottom: 12px;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.xrh-reason-head {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 9px 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.xrh-reason-head:hover {
+  background: #f4f4f5;
+}
+
+.xrh-reason-ico {
+  width: 15px;
+  height: 15px;
+  color: #6366f1;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.xrh-reason-ico.is-pulse {
+  animation: xrhBlink 1.1s ease-in-out infinite;
+}
+
+.xrh-reason-ico svg {
+  width: 15px;
+  height: 15px;
+}
+
+.xrh-reason-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #3f3f46;
+}
+
+.xrh-reason-chev {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  color: #a1a1aa;
+  transition: transform 0.18s ease;
+}
+
+.xrh-reason-card.is-open .xrh-reason-chev {
+  transform: rotate(180deg);
+}
+
+.xrh-reason-body {
+  margin: 0 14px 12px 20px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid #e4e4e7;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #71717a;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4d8 transparent;
+}
+

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-subtitle-for-live"
+description = "Enables the fetch_subtitle_for_live command without any pre-configured scope."
+commands.allow = ["fetch_subtitle_for_live"]
+
+[[permission]]
+identifier = "deny-fetch-subtitle-for-live"
+description = "Denies the fetch_subtitle_for_live command without any pre-configured scope."
+commands.deny = ["fetch_subtitle_for_live"]

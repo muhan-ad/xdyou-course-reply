@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-courses-cache"
+description = "Enables the save_courses_cache command without any pre-configured scope."
+commands.allow = ["save_courses_cache"]
+
+[[permission]]
+identifier = "deny-save-courses-cache"
+description = "Denies the save_courses_cache command without any pre-configured scope."
+commands.deny = ["save_courses_cache"]

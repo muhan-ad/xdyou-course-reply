@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-bg-ai-item"
+description = "Enables the retry_bg_ai_item command without any pre-configured scope."
+commands.allow = ["retry_bg_ai_item"]
+
+[[permission]]
+identifier = "deny-retry-bg-ai-item"
+description = "Denies the retry_bg_ai_item command without any pre-configured scope."
+commands.deny = ["retry_bg_ai_item"]

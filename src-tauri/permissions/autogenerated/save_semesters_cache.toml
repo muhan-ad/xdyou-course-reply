@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-semesters-cache"
+description = "Enables the save_semesters_cache command without any pre-configured scope."
+commands.allow = ["save_semesters_cache"]
+
+[[permission]]
+identifier = "deny-save-semesters-cache"
+description = "Denies the save_semesters_cache command without any pre-configured scope."
+commands.deny = ["save_semesters_cache"]

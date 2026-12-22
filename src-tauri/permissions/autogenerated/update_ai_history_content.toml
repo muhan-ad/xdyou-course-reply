@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-ai-history-content"
+description = "Enables the update_ai_history_content command without any pre-configured scope."
+commands.allow = ["update_ai_history_content"]
+
+[[permission]]
+identifier = "deny-update-ai-history-content"
+description = "Denies the update_ai_history_content command without any pre-configured scope."
+commands.deny = ["update_ai_history_content"]

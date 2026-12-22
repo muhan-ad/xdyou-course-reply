@@ -1,0 +1,802 @@
+/* ==================== AI History Manager Page (.xrh-hm-*) ==================== */
+.xrh-hm-course-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.xrh-hm-stat {
+  font-size: 12px;
+  color: #71717a;
+  font-variant-numeric: tabular-nums;
+}
+
+.xrh-hm-stat strong {
+  color: #09090b;
+}
+
+.xrh-hm-dir {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: #71717a;
+}
+
+.xrh-hm-dir code {
+  background: #f4f4f5;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: #3f3f46;
+}
+
+.xrh-hm-list {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #f4f4f5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xrh-hm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fafafa;
+  border: 1px solid #f4f4f5;
+}
+
+.xrh-hm-row.is-todo {
+  background: transparent;
+  border-color: transparent;
+}
+
+.xrh-hm-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xrh-hm-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.xrh-hm-badge.is-blue { background: #eff6ff; color: #1d4ed8; }
+.xrh-hm-badge.is-green { background: #ecfdf5; color: #047857; }
+.xrh-hm-badge.is-muted { background: #f4f4f5; color: #71717a; }
+
+.xrh-hm-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #09090b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xrh-hm-title.is-muted {
+  color: #71717a;
+  font-weight: 400;
+}
+
+.xrh-hm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.xrh-hm-del {
+  color: #dc2626 !important;
+}
+
+.xrh-hm-del:hover {
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+}
+
+.xrh-hm-empty {
+  font-size: 12px;
+  color: #a1a1aa;
+  padding: 6px 2px;
+}
+
+/* ==================== AI Concurrent Task Queue (shadcn/ui Fixed 4-Column Grid) ==================== */
+.xrh-ai-task-queue {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.xrh-ai-task-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #e4e4e7;
+  background: #ffffff;
+  color: #18181b;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.xrh-ai-task-label {
+  font-weight: 500;
+  color: #18181b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.xrh-ai-task-meta {
+  font-size: 11px;
+  color: #71717a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: auto;
+}
+
+.xrh-ai-task-chip:hover {
+  background: #f4f4f5;
+  border-color: #d4d4d8;
+}
+
+.xrh-ai-task-chip.is-focused {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.xrh-ai-task-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #a1a1aa;
+  flex-shrink: 0;
+}
+
+.xrh-ai-task-chip.is-running .xrh-ai-task-dot {
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+.xrh-ai-task-chip.is-done .xrh-ai-task-dot {
+  background: #10b981;
+}
+
+.xrh-ai-task-chip.is-error .xrh-ai-task-dot {
+  background: #ef4444;
+}
+
+.xrh-ai-task-chip.is-cancelled .xrh-ai-task-dot {
+  background: #71717a;
+}
+
+.xrh-ai-task-label {
+  font-weight: 500;
+  color: #18181b;
+}
+
+.xrh-ai-task-meta {
+  font-size: 11.5px;
+  color: #71717a;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Generated lesson indicator dot (shadcn/ui Badge status dot) */
+.xrh-ai-gen-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #10b981;
+  margin-left: 4px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* Destructive action button (shadcn/ui Button destructive variant) */
+.xrh-btn-danger {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.xrh-btn-danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+/* History manager bulk multi-select (shadcn/ui DataTable selection bar) */
+.xrh-hm-check-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.xrh-hm-check {
+  width: 14px;
+  height: 14px;
+  accent-color: #2563eb;
+  cursor: pointer;
+  margin: 0;
+}
+
+.xrh-hm-item-card.is-selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.16);
+}
+
+.xrh-hm-item-card.is-bulk-selectable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.xrh-hm-item-card.is-bulk-selectable:hover {
+  border-color: #93c5fd;
+}
+
+.xrh-hm-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid #e4e4e7;
+  background: #fafafa;
+}
+
+.xrh-hm-bulk-bar.has-sel {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.xrh-hm-bulk-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ==================== AI Preview Close Bar ==================== */
+.xrh-ai-result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px 6px;
+}
+
+/* ==================== Dual Progress Bars on AI History Cards (shadcn/ui Progress) ==================== */
+.xrh-hm-course-card .xrh-card-body {
+  padding: 18px 20px;
+}
+
+.xrh-hm-dual-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.xrh-hm-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.xrh-hm-bar-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  width: 28px;
+  flex-shrink: 0;
+}
+
+.xrh-hm-bar-lbl.is-blue { color: #2563eb; }
+.xrh-hm-bar-lbl.is-green { color: #059669; }
+
+.xrh-hm-bar-track {
+  flex: 1;
+  min-width: 60px;
+  height: 7px;
+  border-radius: 999px;
+  background: #e4e4e7;
+  overflow: hidden;
+  position: relative;
+}
+
+.xrh-hm-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.xrh-hm-bar-fill.is-blue { background: #2563eb; }
+.xrh-hm-bar-fill.is-green { background: #10b981; }
+
+.xrh-hm-bar-cnt {
+  font-size: 12px;
+  font-weight: 500;
+  color: #52525b;
+  font-variant-numeric: tabular-nums;
+  width: 48px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* ==================== Total Quota Summary Strip ==================== */
+.xrh-quota-total-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #bfdbfe;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+  margin-bottom: 2px;
+}
+
+.xrh-quota-total-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.xrh-quota-total-item span {
+  font-size: 11px;
+  color: #52525b;
+}
+
+.xrh-quota-total-item strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== Quota Preview 2-Section Card Grid (shadcn/ui Card) ==================== */
+.xrh-quota-sec {
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #fafafa;
+}
+
+.xrh-quota-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.xrh-quota-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.xrh-quota-card {
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 10px 12px;
+}
+
+.xrh-quota-card.is-blue { border-top: 2px solid #2563eb; }
+.xrh-quota-card.is-green { border-top: 2px solid #10b981; }
+
+.xrh-quota-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.xrh-quota-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #09090b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xrh-quota-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.xrh-quota-card-metrics div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.xrh-quota-card-metrics span {
+  font-size: 10.5px;
+  color: #71717a;
+}
+
+.xrh-quota-card-metrics strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #18181b;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== Equal-width Fixed Lesson Selection Grid (shadcn/ui Grid) ==================== */
+.xrh-ai-ses-grid {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.xrh-ai-ses-chip {
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.xrh-ai-ses-chip > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.xrh-ai-ses-prev-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.xrh-ai-ses-prev-btn:hover {
+  background: #dcfce7;
+  border-color: #86efac;
+}
+
+.xrh-sg-err-card {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+}
+
+.xrh-sg-err-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #991b1b;
+}
+
+.xrh-sg-err-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xrh-sg-err-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  background: #fff;
+  border: 1px solid #fee2e2;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* ==================== Standalone PPT Hub Preview Modal & Screen Preview (shadcn/ui Dialog + Grid) ==================== */
+.xrh-ph-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483500;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.xrh-ph-modal-dialog {
+  width: min(1160px, 95vw);
+  max-height: 90vh;
+  background: #fff;
+  border: 1px solid #e4e4e7;
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.xrh-ph-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e4e4e7;
+  flex-wrap: wrap;
+}
+
+.xrh-ph-modal-body {
+  padding: 14px 18px 18px;
+  overflow: auto;
+  flex: 1;
+}
+
+.xrh-ph-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 980px) {
+  .xrh-ph-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.xrh-ph-tile {
+  border: 2px solid #e4e4e7;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.xrh-ph-tile.is-selected {
+  border-color: #2563eb;
+}
+
+.xrh-ph-tile.is-excluded {
+  opacity: 0.45;
+  filter: grayscale(0.75);
+}
+
+.xrh-ph-tile.is-ai-excluded {
+  border-color: #c4b5fd;
+}
+
+.xrh-ph-img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0f172a;
+  overflow: hidden;
+}
+
+.xrh-ph-img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.xrh-ph-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1.5px solid #fff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.xrh-ph-tile.is-selected .xrh-ph-check {
+  background: #2563eb;
+}
+
+.xrh-ph-brief-tag {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #f59e0b;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.xrh-ph-ai-tag {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(124, 58, 237, 0.92);
+  color: #fff;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.xrh-ph-meta {
+  padding: 5px 8px;
+  font-size: 11px;
+  color: #52525b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.xrh-ph-stream-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.xrh-ph-stream-card {
+  border: 2px solid #e4e4e7;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f172a;
+  cursor: pointer;
+}
+
+.xrh-ph-stream-card.is-active {
+  border-color: #2563eb;
+}
+
+.xrh-ph-stream-card video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  display: block;
+}
+
+.xrh-ph-stream-lbl {
+  padding: 4px 8px;
+  background: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  color: #18181b;
+  text-align: center;
+}
+
+.xrh-ai-task-chip {
+  height: auto !important;
+  min-height: 36px;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+  align-items: center !important;
+}
+
+/* ==================== Spotlight Onboarding Tour (Driver.js + shadcn/ui Popover) ==================== */
+.xrh-tour-spotlight {
+  position: fixed;
+  z-index: 2147483580;
+  border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.58), 0 0 0 3px rgba(59, 130, 246, 0.92);
+  pointer-events: none;
+  transition: top 0.24s ease, left 0.24s ease, width 0.24s ease, height 0.24s ease;
+}
+
+.xrh-tour-click-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483579;
+  background: transparent;
+}
+
+.xrh-tour-popover {
+  position: fixed;
+  z-index: 2147483590;
+  width: min(360px, 90vw);
+  background: #fff;
+  border: 1px solid #e4e4e7;
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+  transition: top 0.24s ease, left 0.24s ease;
+}
+
+.xrh-tour-step-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.xrh-tour-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #09090b;
+}
+
+.xrh-tour-desc {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #52525b;
+}
+
+.xrh-tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.xrh-ai-err-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xrh-ai-err-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  opacity: 0.7;
+}
+
+.xrh-ai-err-close:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.06);
+}

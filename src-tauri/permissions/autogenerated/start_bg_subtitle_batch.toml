@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-bg-subtitle-batch"
+description = "Enables the start_bg_subtitle_batch command without any pre-configured scope."
+commands.allow = ["start_bg_subtitle_batch"]
+
+[[permission]]
+identifier = "deny-start-bg-subtitle-batch"
+description = "Denies the start_bg_subtitle_batch command without any pre-configured scope."
+commands.deny = ["start_bg_subtitle_batch"]

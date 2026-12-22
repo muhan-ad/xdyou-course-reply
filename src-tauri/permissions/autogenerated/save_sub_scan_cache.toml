@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-sub-scan-cache"
+description = "Enables the save_sub_scan_cache command without any pre-configured scope."
+commands.allow = ["save_sub_scan_cache"]
+
+[[permission]]
+identifier = "deny-save-sub-scan-cache"
+description = "Denies the save_sub_scan_cache command without any pre-configured scope."
+commands.deny = ["save_sub_scan_cache"]

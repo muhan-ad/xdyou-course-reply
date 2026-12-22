@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-subtitle-pack-entries"
+description = "Enables the import_subtitle_pack_entries command without any pre-configured scope."
+commands.allow = ["import_subtitle_pack_entries"]
+
+[[permission]]
+identifier = "deny-import-subtitle-pack-entries"
+description = "Denies the import_subtitle_pack_entries command without any pre-configured scope."
+commands.deny = ["import_subtitle_pack_entries"]

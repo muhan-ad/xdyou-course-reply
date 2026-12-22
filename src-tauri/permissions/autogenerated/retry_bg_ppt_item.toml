@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-bg-ppt-item"
+description = "Enables the retry_bg_ppt_item command without any pre-configured scope."
+commands.allow = ["retry_bg_ppt_item"]
+
+[[permission]]
+identifier = "deny-retry-bg-ppt-item"
+description = "Denies the retry_bg_ppt_item command without any pre-configured scope."
+commands.deny = ["retry_bg_ppt_item"]
