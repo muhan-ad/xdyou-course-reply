@@ -175,18 +175,26 @@
         bar.textContent = msg;
       };
 
-      // Retry finding & filling the dynamically rendered SSO inputs immediately, then every 200ms (up to 16s)
-      if (window.__xrhSsoTimer) clearInterval(window.__xrhSsoTimer);
+      // Avoid spawning duplicate polling loops if boot() re-checks handleAuthFlow()
+      if (window.__xrhSsoDone || window.__xrhSsoTimer) return;
       let attempts = 0;
       let filledOnce = false;
-      const tryFillSso = async () => {
-        attempts++;
-        if (attempts > 80 || filledOnce) {
+      let inFlight = false;
+      const stopSsoTimer = () => {
+        if (window.__xrhSsoTimer) {
           clearInterval(window.__xrhSsoTimer);
+          window.__xrhSsoTimer = null;
+        }
+      };
+      const tryFillSso = async () => {
+        if (filledOnce || inFlight) return;
+        attempts++;
+        if (attempts > 80) {
+          stopSsoTimer();
           return;
         }
         if (!window.location.href.includes('ids.xidian.edu.cn')) {
-          clearInterval(window.__xrhSsoTimer);
+          stopSsoTimer();
           return;
         }
         mountSsoRefreshFab();
@@ -207,19 +215,25 @@
         injectRememberCheckboxOnSso(passInput, userInput);
         const invoke = getInvoke();
         if (!invoke) return;
+        inFlight = true;
         try {
           const creds = await invoke('get_active_account_credentials');
           if (!creds || !creds.username || !creds.password) {
             showSsoBanner('尚未保存自动登录账号，可手动登录并勾选「记住密码」');
             filledOnce = true;
+            window.__xrhSsoDone = true;
+            stopSsoTimer();
+            invoke('append_log', { level: 'INFO', source: 'sso_login', context: 'no_creds', message: '未找到已保存的自动登录凭据' }).catch(() => {});
             return;
           }
           filledOnce = true;
-          clearInterval(window.__xrhSsoTimer);
+          window.__xrhSsoDone = true;
+          stopSsoTimer();
           invoke('get_login_ui_flags', { clearSwitching: true, clearLoggedIn: false }).catch(() => {});
           document.getElementById('xrh-sso-switch-banner')?.remove();
           setNativeValue(userInput, creds.username);
           setNativeValue(passInput, creds.password);
+          invoke('append_log', { level: 'INFO', source: 'sso_login', context: 'autofill_ok', message: '已自动填入账号和密码' }).catch(() => {});
 
           const captcha = Array.from(
             document.querySelectorAll('input[name*="captcha" i], input[id*="captcha" i], img[id*="captcha" i]')
@@ -234,7 +248,7 @@
             ).find((b) => isVis(b) && (b.type === 'submit' || /登\s*录/.test(b.textContent || b.value || '')));
             if (submitBtn) {
               showSsoBanner('正在使用已保存账号自动登录…', false);
-              setTimeout(() => submitBtn.click(), 80);
+              setTimeout(() => submitBtn.click(), 120);
             } else {
               showSsoBanner('已填入账号密码，请点击「登录」按钮');
               invoke('append_log', { level: 'WARN', source: 'sso_login', context: 'submit_missing', message: 'SSO 页面未匹配到提交按钮选择器' }).catch(() => {});
@@ -244,10 +258,12 @@
           }
         } catch (err) {
           invoke('append_log', { level: 'ERROR', source: 'sso_login', context: 'autofill', message: String(err) }).catch(() => {});
+        } finally {
+          inFlight = false;
         }
       };
       tryFillSso();
-      window.__xrhSsoTimer = setInterval(tryFillSso, 200);
+      window.__xrhSsoTimer = setInterval(tryFillSso, 250);
     }
   }
 
@@ -265,6 +281,7 @@
         lastHref = window.location.href;
         if (!lastHref.includes('ids.xidian.edu.cn')) {
           sessionStorage.removeItem('xrh_auto_login_tried');
+          window.__xrhSsoDone = false;
         }
         handleAuthFlow();
       }
