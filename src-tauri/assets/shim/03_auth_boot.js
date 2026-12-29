@@ -60,14 +60,34 @@
     const href = window.location.href;
     const bodyText = (document.body?.innerText || '').trim();
 
-    if (href.includes('newesxidian.chaoxing.com/frontLive/studentSelectCourse1')) {
-      if (bodyText === '请先登录') {
+    if (href.includes('newesxidian.chaoxing.com') && !href.includes('/frontLive/studentSelectCourse1')) {
+      if (!document.getElementById('semesterList') && (bodyText.includes('请先登录') || bodyText.includes('未登录') || bodyText.includes('登录已失效') || bodyText.includes('会话已过期'))) {
         const lastJump = Number(sessionStorage.getItem('xrh_last_login_jump') || '0');
         if (Date.now() - lastJump > 4000) {
           sessionStorage.setItem('xrh_last_login_jump', String(Date.now()));
+          getInvoke()?.('append_log', { level: 'INFO', source: 'auth', context: 'redirect_sso', message: '检测到未登录，正在跳转统一身份认证登录页' }).catch(() => {});
           navigateNoReferrer(SSO_LOGIN_URL);
         }
-      } else if (document.getElementById('semesterList')) {
+        return;
+      }
+    }
+
+    if (href.includes('newesxidian.chaoxing.com/frontLive/studentSelectCourse1')) {
+      const hasSemesterList = Boolean(document.getElementById('semesterList'));
+      const needLogin =
+        !hasSemesterList &&
+        (bodyText.includes('请先登录') ||
+          bodyText.includes('未登录') ||
+          bodyText.includes('登录已失效') ||
+          bodyText.includes('会话已过期'));
+      if (needLogin) {
+        const lastJump = Number(sessionStorage.getItem('xrh_last_login_jump') || '0');
+        if (Date.now() - lastJump > 4000) {
+          sessionStorage.setItem('xrh_last_login_jump', String(Date.now()));
+          getInvoke()?.('append_log', { level: 'INFO', source: 'auth', context: 'redirect_sso', message: '检测到请先登录（兼容标题栏文本），正在跳转统一身份认证登录页' }).catch(() => {});
+          navigateNoReferrer(SSO_LOGIN_URL);
+        }
+      } else if (hasSemesterList) {
         // Successfully logged in! Commit any staged SSO credentials now.
         commitPendingLoginCredsIfLoggedIn();
       }
@@ -234,6 +254,9 @@
   function boot() {
     mountTitleBar();
     handleAuthFlow();
+    // Re-check once after load settles in case "请先登录" renders asynchronously
+    setTimeout(handleAuthFlow, 800);
+    setTimeout(handleAuthFlow, 2000);
     setInterval(mountTitleBar, 800);
     // Auto-detect login completion / SPA redirect and return to timetable page
     let lastHref = window.location.href;
