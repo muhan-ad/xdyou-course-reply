@@ -713,6 +713,17 @@
   color: #18181b;
 }
 
+.xrh-ai-ses-chip.is-hist-switchable {
+  border-color: #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  cursor: pointer !important;
+}
+.xrh-ai-ses-chip.is-hist-switchable:hover {
+  border-color: #d97706;
+  background: #fffbeb;
+  color: #b45309;
+}
 .xrh-ai-ses-chip.is-hist-disabled {
   background: #f4f4f5 !important;
   border-color: #e4e4e7 !important;

@@ -301,7 +301,7 @@
 
         if (invoke && saveDir) {
           try {
-            const res = await invoke('save_text_file', { dir: saveDir, filename, content: md, customPick: false });
+            const res = await xrhSaveTextUnique({ dir: saveDir, filename, content: md, customPick: false });
             if (res && res.ok) showToast(res.message || `已保存至：${saveDir}\\${filename}`, 'success');
             else showToast(`保存失败：${res?.error || '未知错误'}`, 'error');
           } catch {
@@ -320,81 +320,5 @@
     back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
     document.body.appendChild(back);
     renderHomeDl();
-  }
-
-  async function exportCourseSubtitles(course) {
-    if (!course || state.exportingCourseKey) return;
-    const targets = [...course.sessions]
-      .filter((s) => (s.status === 2 || s.status === 1) && s.primaryId)
-      .sort((a, b) => (a.startTs && b.startTs ? a.startTs - b.startTs : (a.week - b.week) || (a.weekDay - b.weekDay)));
-
-    if (targets.length === 0) {
-      state.notice = `「${course.courseName}」暂无可回放课时`;
-      render();
-      return;
-    }
-
-    state.exportingCourseKey = course.key;
-    state.exportDone = 0;
-    state.exportTotal = targets.length;
-    state.notice = '';
-    render();
-
-    const results = new Array(targets.length);
-    let cursor = 0;
-    async function worker() {
-      while (cursor < targets.length) {
-        const idx = cursor++;
-        const s = targets[idx];
-        const periods = getSessionPlayablePeriods(s);
-        const allCues = [];
-        let firstErr = null;
-        for (const p of periods) {
-          const resp = await sendRuntimeMessage({ type: 'XRH_FETCH_SUBTITLE_FOR_LIVE', liveId: p.id });
-          if (resp?.ok && resp.hasSubtitle && resp.vtt) {
-            const cues = parseVtt(resp.vtt);
-            if (periods.length > 1 && p.jie) {
-              allCues.push({ time: `第${p.jie}节`, text: `--- 第${s.week}周第${p.jie}节${p.timeStr ? ` (${p.timeStr})` : ''} ---` });
-            }
-            allCues.push(...cues);
-          } else if (!resp?.ok && !firstErr) {
-            firstErr = resp?.error || '读取失败';
-          }
-        }
-        results[idx] = allCues.length > 0
-          ? { session: s, cues: allCues, error: null }
-          : { session: s, cues: [], error: firstErr };
-        state.exportDone++;
-        root.querySelectorAll(`[data-export-key="${CSS.escape(course.key)}"]`).forEach((b) => {
-          b.textContent = `提取字幕 (${state.exportDone}/${state.exportTotal})…`;
-        });
-      }
-    }
-    await Promise.all(Array.from({ length: 3 }, () => worker()));
-
-    const withSub = results.filter((r) => r.cues.length > 0);
-    const sections = results.map((r) => {
-      const s = r.session;
-      const heading = `## 第${s.week}周：${s.weekDayLabel || ''}（${[s.dateStr, s.sectionLabel, s.place].filter(Boolean).join(' · ')}）`;
-      if (r.cues.length > 0) return `${heading}\n\n${r.cues.map((c) => `- **[${c.time}]** ${c.text}`).join('\n')}`;
-      return `${heading}\n\n> ${r.error ? '提取失败：' + r.error : '本节暂无官方字幕'}`;
-    });
-
-    const md = [
-      `# ${course.courseName} - 全课程字幕汇总`,
-      '',
-      `- 导出时间：${new Date().toLocaleString('zh-CN')}`,
-      `- 已提取字幕：${withSub.length} / ${targets.length} 节`,
-      '',
-      '---',
-      '',
-      sections.join('\n\n---\n\n'),
-      '',
-    ].join('\n');
-
-    downloadMarkdown(`${sanitizeFilename(course.courseName)}_全课字幕.md`, md);
-    state.exportingCourseKey = null;
-    state.notice = `「${course.courseName}」字幕已导出：${withSub.length}/${targets.length} 节含官方字幕`;
-    render();
   }
 

@@ -36,6 +36,7 @@ fn main() {
             "cancel_ai_chat",
             "reset_ai_cancel",
             "save_ai_history",
+            "rename_ai_history",
             "load_ai_history",
             "delete_ai_history",
             "start_ppt_preview",

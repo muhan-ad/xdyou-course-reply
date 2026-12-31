@@ -1,10 +1,325 @@
   // ==================== AI History & Execution ====================
+  function xrhHistoryNameKey(account = state.accountKey) {
+    return 'xrh_ai_history_titles_v1_' + (account || 'default');
+  }
+  function xrhHistoryNames(account) {
+    try { const value = JSON.parse(localStorage.getItem(xrhHistoryNameKey(account)) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; }
+  }
+  const XRH_SHARE_MARK = '\n\n<!--XRH_SHARE_V1-->\n';
+  const xrhShareImageOk = v => typeof v === 'string' && /^data:image\/(?:png|jpeg|jpg|webp|bmp);base64,[A-Za-z0-9+/=]+$/i.test(v);
+  const XRH_TITLE_MARK = '\n\n<!--XRH_TITLE_V1-->\n';
+  function xrhDecodeSharedHistory(h) {
+    let text = String(h.content || ''), i = text.lastIndexOf(XRH_TITLE_MARK);
+    if (i >= 0) {
+      try { const title = JSON.parse(text.slice(i + XRH_TITLE_MARK.length)); if (typeof title === 'string' && title.trim() && title.length <= 512) {text=text.slice(0,i);h={...h,title,content:text,xrhCustomTitle:true};} } catch {}
+    }
+    i = text.lastIndexOf(XRH_SHARE_MARK);
+    if (i < 0) return h;
+    try { const assets = JSON.parse(text.slice(i + XRH_SHARE_MARK.length)); if (assets?.format === 'xrh-note-assets-v1') return {...h, content:text.slice(0,i), shareData:assets}; } catch {}
+    return h;
+  }
+  const xrhStoredNoteContent = (content, assets, title) => content + (assets ? XRH_SHARE_MARK + JSON.stringify(assets) : '') + (title ? XRH_TITLE_MARK + JSON.stringify(title) : '');
+  function xrhShareLookup(note, course) {
+    return note.shareData ? new Map(note.shareData.lookup || []) : buildLiveLookupForCourse(course, note.courseName);
+  }
+  function xrhValidateSharePackage(raw) {
+    if (raw?.format !== 'xrh-note-share' || raw.version !== 1) throw Error('请选择课程中心导出的总结分享包');
+    const n = raw.note, a = raw.assets;
+    if (!n || !['extract','summary'].includes(n.kind) || typeof n.content !== 'string' || !n.content.trim() || n.content.length > 2e6 || (n.content.includes(XRH_SHARE_MARK) || n.content.includes(XRH_TITLE_MARK)) || typeof n.courseName !== 'string' || !n.courseName.trim() || n.courseName.length > 200 || typeof n.title !== 'string' || n.title.length > 512) throw Error('分享笔记格式无效');
+    const validId = id => /^\d{1,30}$/.test(String(id));
+    const ids = [...new Set((Array.isArray(n.liveIds) ? n.liveIds : []).filter(validId).map(String))];
+    const lookup = (Array.isArray(a?.lookup) ? a.lookup : []).filter(x => Array.isArray(x) && /^(?:\d{1,3}(?:_\d{1,3})?|default)$/.test(x[0]) && validId(x[1])).map(x => [String(x[0]),String(x[1])]);
+    const allowed = new Set(lookup.map(x => x[1])); let size = 0;
+    const slides = (Array.isArray(a?.slides) ? a.slides : []).map((v,i) => {
+      if (!v || !allowed.has(String(v.liveId)) || !xrhShareImageOk(v.thumb) || !Number.isFinite(v.startSec) || !Number.isFinite(v.endSec) || v.startSec < 0 || v.endSec < v.startSec) throw Error('分享包包含无效 PPT 图片或时间信息');
+      size += v.thumb.length; if (size > 40e6 || i > 500) throw Error('分享包图片过多，请分次分享');
+      return {liveId:String(v.liveId),id:String(i),startSec:v.startSec,endSec:v.endSec,timeLabel:String(v.timeLabel || '').slice(0,64),thumb:v.thumb,sharedImage:true};
+    });
+    return {note:{kind:n.kind,courseName:n.courseName,title:n.title,content:n.content,liveIds:ids},assets:{format:'xrh-note-assets-v1',lookup,slides,pptEnabled:a?.pptEnabled===true||slides.length>0}};
+  }
+  // PPT participation belongs to the specific generation request / note.
+  function xrhCustomWantsPpt(value) {
+    const ppt = '(?:ppt|课件|幻灯片)', action = '(?:结合|参考|对照|配合|附上|附带|保留|插入|展示|匹配|带上|加入|使用|配图|提取|添加|包含|讲解|引用)';
+    return String(value || '').toLowerCase().split(/[，。；;！？!?\n,]/).some(s => {
+      if (!new RegExp(ppt).test(s)) return false;
+      if (new RegExp('(?:不(?:要|用|需(?:要)?|必|再|结合|带)|无需|禁止|取消|去掉|去除|排除|别|仅(?:用|根据)字幕|只(?:用|根据)字幕)[^，。；;！？!?]{0,12}?' + ppt + '|' + ppt + '[^，。；;！？!?]{0,8}?(?:不需要|不要|不用|不带|关闭|取消|去掉|去除|删除|不要附)').test(s)) return false;
+      return new RegExp(action + '.{0,18}?' + ppt + '|' + ppt + '.{0,12}?(?:讲题|配图|对照|参考|图文结合|原图|截图|图片)|图文对照.{0,9}?' + ppt).test(s);
+    });
+  }
+  function xrhWantsPpt(mod) {return Boolean(mod?.tags?.ppt || xrhCustomWantsPpt(mod?.customPrompt));}
+  function xrhPptPolicyKey(account=state.accountKey){return 'xrh_note_ppt_v1_'+(account||'default');}
+  function xrhPptPolicyMap(account=state.accountKey){try{return JSON.parse(localStorage.getItem(xrhPptPolicyKey(account))||'{}')||{};}catch{return {};}}
+  function xrhNotePptEnabled(note) {
+    if(!note)return false;
+    const v=xrhPptPolicyMap()[String(note.id)];
+    return typeof v==='boolean'?v:Boolean(note.shareData?.pptEnabled||note.shareData?.slides?.length);
+  }
+  // Old generation jobs did not save the PPT toggle. Recover it from time-matched
+  // AI PPT exports, not from a course merely having reusable slides.
+  function xrhRestoreLegacyPptPolicies(notes, account=state.accountKey) {
+    if(!notes?.length)return;
+    const key='xrh_note_ppt_restore_v1_'+(account||'default');
+    if(localStorage.getItem(key))return;
+    const groups=new Map(), entries=[];
+    const add=(r,t)=>{if(r.courseName&&r.liveId&&Number(t)>0)entries.push([r.courseName,String(r.liveId),Number(t)]);};
+    for(const r of xrhAutoPptHistory())add(r,r.createdAt);
+    for(const r of xrhSharedPptRows(account)){
+      if(r.source==='ai')add(r,r.createdAt);
+      const ts=String(r.pdfPath||'').match(/-AI-PPT-(\d+)\.pdf$/i);if(ts)add(r,ts[1]);
+    }
+    entries.sort((a,b)=>a[2]-b[2]);
+    for(const [c,id,t] of entries){
+      const gs=groups.get(c)||[];let g=gs[gs.length-1];
+      if(!g||t-g.end>480000){g={start:t,end:t,ids:new Set(),hits:[]};gs.push(g);groups.set(c,gs);}
+      g.end=t;g.ids.add(id);
+    }
+    const eligible=notes.filter(n=>n.kind==='extract'&&!n.shareData);
+    const inferred=new Set(), explicit=/^(?:#{1,6}\s+[^\n]*(?:结合\s*PPT|PPT\s*(?:对照|讲题|例题详解|例题整理|识图补充))|[^\n]{0,40}(?:按\s*PPT\s*(?:出现顺序|中的例题)|对照自动提取的\s*PPT\s*截图))/im;
+    for(const n of eligible){
+      const t=Number(n.createdAt),ids=(n.liveIds||[]).map(String);
+      for(const g of groups.get(n.courseName)||[]){
+        if(t>=g.start&&t<=g.end+2100000&&ids.some(id=>g.ids.has(id))){inferred.add(n.id);g.hits.push(t);}
+      }
+      if(explicit.test(n.content||''))inferred.add(n.id);
+    }
+    // A failed export for one lesson in a multi-lesson generation still belongs
+    // to the same PPT request, if it lies among independently matched notes.
+    for(const n of eligible){
+      const t=Number(n.createdAt);
+      for(const g of groups.get(n.courseName)||[]){
+        if(g.hits.length>=4&&t>=Math.min(...g.hits)&&t<=Math.max(...g.hits))inferred.add(n.id);
+      }
+    }
+    xrhSetPptPolicy([...inferred],true,account,true);
+    localStorage.setItem(key,'1');
+  }
+  function xrhSetPptPolicy(ids, enabled, account=state.accountKey, keepExisting=false){
+    if(!ids?.length)return;
+    const m=xrhPptPolicyMap(account);
+    for(const id of ids)if(id&&(!keepExisting||typeof m[String(id)]!=='boolean'))m[String(id)]=Boolean(enabled);
+    localStorage.setItem(xrhPptPolicyKey(account),JSON.stringify(m));
+  }
+  function xrhResultPptEnabled(mod){
+    const h=mod?.activeHistoryId&&(mod.history||[]).find(h=>String(h.id)===String(mod.activeHistoryId));
+    if(h)return xrhNotePptEnabled(h);
+    const matches=(mod?.history||[]).filter(h=>h.content===mod.resultMd);
+    if(matches.length===1&&!mod.running)return xrhNotePptEnabled(matches[0]);
+    return mod?.resultPpt===true;
+  }
+  function xrhPptRunKey(account=state.accountKey){return 'xrh_note_ppt_batch_v1_'+(account||'default');}
+  function xrhSyncPptBatch(mod, st){
+    let run;try{run=JSON.parse(localStorage.getItem(xrhPptRunKey())||'null');}catch{}
+    const times=(st.queue||[]).map(q=>Number(q.startedAtMs)||0).filter(Boolean);
+    const first=times.length?Math.min(...times):Number(st.finishedAtMs)||0;
+    const same=run&&run.course===st.courseName&&first>=run.at;
+    if(same){
+      mod.resultPpt=run.enabled===true;
+      // The native worker reports exact IDs for both merged and per-lesson records.
+      if(st.savedIds?.length)xrhSetPptPolicy(st.savedIds,mod.resultPpt,state.accountKey,true);
+    }else if(first)mod.resultPpt=false;
+  }
+  async function xrhMakeShare(note) {
+  const allowPpt=xrhNotePptEnabled(note);
+  let assets = note.shareData;
+  if (assets && !allowPpt) assets={...assets,slides:[],pptEnabled:false};
+  if (!assets || (allowPpt && !assets.slides?.length)) {
+    const course = state.courses.find(c => c.courseName === note.courseName), lookup = xrhShareLookup(note,course);
+    const view = document.createElement('div'); view.innerHTML = renderMarkdown(note.content,lookup);
+    const refs = [...view.querySelectorAll('.xrh-ts-jump')].map(b => ({liveId:String(b.dataset.jumpLive),sec:Number(b.dataset.jumpSec)}));
+    const liveIds = new Set(refs.map(r => r.liveId));
+    const slides = [], seen = new Set(); let missing = 0, size = 0;
+    if(allowPpt) for (const id of liveIds) if (!xrhAiPptCache[id]?.length) await xrhLazyLoadPptManifest(note.courseName,id);
+    for (const ref of allowPpt ? refs : []) {
+      const hit = xrhValidPptSlides(ref.liveId).find(s => ref.sec >= s.startSec && ref.sec <= s.endSec);
+      if (!hit) {missing++;continue;}
+      const key = ref.liveId + ':' + hit.id; if (seen.has(key)) continue; seen.add(key);
+      const thumb = await xrhPptFullImage(hit) || hit.thumb; if (!xrhShareImageOk(thumb)) {missing++;continue;}
+      size += thumb.length;if (size > 40e6) throw Error('分享包超过约 40 MB，请拆分笔记后分享');
+      slides.push({liveId:ref.liveId,id:hit.id,startSec:hit.startSec,endSec:hit.endSec,timeLabel:hit.timeLabel,thumb,sharedImage:true});
+    }
+    assets = {format:'xrh-note-assets-v1',lookup:[...lookup].filter(x => liveIds.has(String(x[1]))),slides,pptEnabled:allowPpt};
+    if (missing) showToast('部分出处没有可用 PPT，分享包仍保留文字及回放出处','info');
+  }
+  if(assets)assets={...assets,pptEnabled:allowPpt};
+  const payload = {format:'xrh-note-share',version:1,note:{kind:note.kind,courseName:note.courseName,title:note.title,content:note.content,liveIds:note.liveIds || []},assets};
+  xrhValidateSharePackage(payload);
+  return payload;
+  }
+  let xrhShareExportBusy=false;
+  async function xrhExportSharedNotes(notes) {
+    if(!notes.length || xrhShareExportBusy)return;
+    xrhShareExportBusy=true;const account=state.accountKey;
+    try {
+      showToast('正在整理 '+notes.length+' 篇笔记及 PPT…','info');
+      const packages=[];let bytes=0,ppt=0;
+      for(const note of notes) {
+        const pack=await xrhMakeShare(note);
+        if(account!==state.accountKey)throw Error('账号已切换，请重新选择笔记');
+        bytes+=new TextEncoder().encode(JSON.stringify(pack)).length;
+        if(bytes>100e6)throw Error('分享包超过 100 MB，请减少选择的笔记数量后分批分享');
+        ppt+=pack.assets.slides.length;packages.push(pack);
+      }
+      const batch=packages.length>1;
+      const payload=batch?{format:'xrh-note-batch-share',version:1,packages}:packages[0];
+      const name=batch?'批量总结分享-'+notes.length+'篇':sanitizeFilename(notes[0].title||notes[0].courseName)+'-总结分享';
+      const res=await xrhSaveTextUnique({filename:name+'.xrhshare.json',content:JSON.stringify(payload),customPick:true,requireJson:true});
+      if(res?.ok)showToast('已保存 '+notes.length+' 篇笔记、'+ppt+' 张 PPT 的分享包','success');
+      else if(res?.error!=='cancelled')showToast(res?.error||'保存失败','error');
+    }catch(e){showToast('分享失败：'+e,'error');}finally{xrhShareExportBusy=false;}
+  }
+  const xrhExportSharedNote=note=>note?.content&&xrhExportSharedNotes([note]);
+  function xrhPickSharedNotes(){
+    if(xrhShareExportBusy)return;
+    const c=state.courses.find(x=>x.key===state.histSelectedCourseKey);
+    const notes=[...state.aiExtract.history.map(h=>({...h,kind:'extract'})),...state.aiSummary.history.map(h=>({...h,kind:'summary'}))].filter(h=>!c||h.courseName===c.courseName);
+    if(!notes.length){showToast('暂无可分享的笔记','info');return;}
+    const d=document.createElement('div');d.className='xrh-alert-backdrop';
+    d.innerHTML=`<div class="xrh-alert-dialog" style="width:min(700px,92vw);max-width:none"><h3 class="xrh-alert-title">批量分享笔记</h3><div style="display:flex;justify-content:space-between;align-items:center"><label><input type="checkbox" data-all> 全选（${notes.length}）</label><span data-count>已选 0 篇</span></div><div style="max-height:52vh;overflow:auto;margin:10px 0">${notes.map((h,i)=>`<label style="display:flex;gap:10px;padding:9px 0;align-items:center;border-bottom:1px solid #8884"><input type="checkbox" data-note="${i}"><span>${escapeHtml(h.courseName)} · ${escapeHtml(h.title)}<small style="display:block;opacity:.7">${h.kind==='extract'?'要点提取':'归纳总结'}</small></span></label>`).join('')}</div><div class="xrh-alert-actions"><button class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-cancel>取消</button><button class="xrh-btn xrh-btn-primary xrh-btn-sm" data-export disabled>分享已选</button></div></div>`;
+    const checks=[...d.querySelectorAll('[data-note]')],all=d.querySelector('[data-all]'),go=d.querySelector('[data-export]');
+    const update=()=>{const n=checks.filter(x=>x.checked).length;d.querySelector('[data-count]').textContent='已选 '+n+' 篇';all.checked=n===checks.length;all.indeterminate=n>0&&n<checks.length;go.disabled=!n;};
+    all.onchange=()=>{checks.forEach(x=>x.checked=all.checked);update();};checks.forEach(x=>x.onchange=update);
+    d.querySelector('[data-cancel]').onclick=()=>d.remove();go.onclick=()=>{const picked=checks.filter(x=>x.checked).map(x=>notes[Number(x.dataset.note)]);d.remove();xrhExportSharedNotes(picked);};
+    document.body.appendChild(d);
+  }
+  let xrhShareImportBusy=false;
+  function xrhCanImportShare() {
+    if (xrhShareImportBusy) return false;
+    if (state.aiExtract.running || state.aiSummary.running) {showToast('请在当前生成完成后导入','info');return false;}
+    return true;
+  }
+  async function xrhImportSharedNote() {
+    if (!xrhCanImportShare()) return;
+    const account=state.accountKey;
+    try {
+      const raw=await getInvoke()('pick_and_read_external_ai_result');
+      if (raw) await xrhImportShareFiles([{name:'分享包',read:async()=>raw}],account);
+    } catch(e) {showToast('导入失败：'+e,'error');}
+  }
+  function xrhPickShareFiles() {
+    if (!xrhCanImportShare()) return;
+    const account=state.accountKey, input=document.createElement('input');
+    input.type='file';input.accept='.json,application/json';input.multiple=true;input.style.display='none';
+    input.addEventListener('cancel',()=>input.remove(),{once:true});
+    input.addEventListener('change',()=>{
+      const files=[...input.files].map(f=>({name:f.name,read:async()=>{
+        if (f.size>101e6) throw Error('分享包超过 100 MB');
+        return JSON.parse((await f.text()).replace(/^\uFEFF/,''));
+      }}));input.remove();if(files.length)xrhImportShareFiles(files,account);
+    },{once:true});
+    document.body.appendChild(input);input.click();
+  }
+  async function xrhImportShareFiles(files,account=state.accountKey) {
+    if (!files.length || !xrhCanImportShare()) return;
+    xrhShareImportBusy=true;
+    let count=0,repeat=0,ppt=0,last=null,fail=[],multiple=files.length>1;
+    const invoke=getInvoke(),total=files.length;
+    const stopped=()=>account!==state.accountKey || state.aiExtract.running || state.aiSummary.running;
+    try {
+      if(stopped())throw Error('账号或生成状态已变化，请重试');
+      await loadAiHistories();
+      showToast('正在导入 '+total+' 个分享包…','info');
+      for (let i=0;i<total;i++) {
+        if(stopped()){fail.push('剩余 '+(total-i)+' 个文件未处理：账号或生成状态已变化');break;}
+        document.querySelectorAll('[data-hm-share-batch],[data-hm-share-import]').forEach(btn=>{btn.disabled=true;btn.textContent='导入中 '+(i+1)+'/'+total;});
+        const f=files[i];
+        let list;
+        try{
+          const raw=await f.read();
+          if(raw?.format==='xrh-note-batch-share'){
+            if(raw.version!==1||!Array.isArray(raw.packages)||!raw.packages.length||raw.packages.length>200)throw Error('批量分享包格式无效');
+            list=raw.packages;multiple=true;
+          }else list=[raw];
+        }catch(e){fail.push(f.name+'：'+String(e.message||e));continue;}
+        for(let j=0;j<list.length;j++){
+          if(stopped()){fail.push(f.name+'：其余笔记未处理');break;}
+          try {
+            const {note,assets}=xrhValidateSharePackage(list[j]);
+            const mod=note.kind==='extract'?state.aiExtract:state.aiSummary;
+            const existing=(mod.history || []).find(h=>h.shareData && h.content===note.content && h.courseName===note.courseName && JSON.stringify([...h.liveIds].sort())===JSON.stringify([...note.liveIds].sort()));
+            if(existing){repeat++;last={kind:note.kind,item:existing};continue;}
+            if(state.aiExtract.history.length+state.aiSummary.history.length>=200)throw Error('笔记已达 200 条上限，为保护原有笔记未导入');
+            const saved=await invoke('save_ai_history',{...note,content:xrhStoredNoteContent(note.content,assets),accountKey:account});
+            count++;ppt+=assets.slides.length;
+            if(account!==state.accountKey)break;
+            const added=xrhDecodeSharedHistory(saved);mod.history=[added,...(mod.history || [])];last={kind:note.kind,item:added};
+          }catch(e){fail.push(f.name+' #'+(j+1)+'：'+String(e.message||e));}
+        }
+      }
+      if(account!==state.accountKey)return;
+      if(count)await loadAiHistories();
+      if(!multiple && last) {
+        const item=(last.kind==='extract'?state.aiExtract:state.aiSummary).history.find(h=>h.id===last.item.id)||last.item;
+        state.histSelectedCourseKey=state.courses.find(c=>c.courseName===item.courseName)?.key || null;
+        xrhOpenHistoryNote(last.kind,item);
+      } else {state.histSelectedCourseKey=null;state.activeTab='ai_history';render();}
+      const msg='导入完成：新增 '+count+' 条（'+ppt+' 张 PPT），跳过重复 '+repeat+' 条'+(fail.length?'，未完成 '+fail.length+' 项':'')+'，笔记状态已同步';
+      showToast(msg,fail.length?'info':'success');
+      if(fail.length) {
+        const report=document.createElement('div');report.className='xrh-alert-backdrop';
+        report.innerHTML='<div class="xrh-alert-dialog"><h3 class="xrh-alert-title">导入报告</h3><p class="xrh-alert-desc"></p><pre style="white-space:pre-wrap;max-height:280px;overflow:auto;font:inherit"></pre><button class="xrh-btn xrh-btn-primary xrh-btn-sm">关闭</button></div>';
+        report.querySelector('p').textContent=msg;report.querySelector('pre').textContent=fail.join('\n');report.querySelector('button').onclick=()=>report.remove();document.body.appendChild(report);
+      }
+    } catch(e){showToast('导入失败：'+e,'error');}
+    finally {
+      xrhShareImportBusy=false;
+      document.querySelectorAll('[data-hm-share-batch],[data-hm-share-import]').forEach(btn=>{btn.disabled=false;btn.textContent=btn.hasAttribute('data-hm-share-batch')?'批量导入':'导入分享总结';});
+    }
+  }
+  function xrhApplyHistoryNames(items, kind, names) {
+    return (items || []).map((raw) => {
+      const h = xrhDecodeSharedHistory(raw);
+      const title = names[`${kind}:${h.id}`];
+      return !h.xrhCustomTitle && typeof title === 'string' && title ? { ...h, title, xrhCustomTitle:true } : h;
+    });
+  }
+  async function xrhSetHistoryName(kind, id, title, account = state.accountKey) {
+    const value = String(title || '').trim().replace(/\.(md|markdown|txt|pdf)$/i, '').trim();
+    if (!id || !value || value.length > 512 || account !== state.accountKey) return false;
+    if (state.aiExtract.running || state.aiSummary.running) {showToast('请在当前生成完成后修改笔记名称','info');return false;}
+    const invoke = getInvoke();
+    if (!invoke) {showToast('历史记录服务未就绪，名称未保存','error');return false;}
+    try {
+      // Fetch the current stored record, not a possibly stale viewer copy.
+      const rows = await invoke('load_ai_history',{kind,accountKey:account});
+      const raw = (rows || []).find(x => String(x.id) === String(id));
+      if (!raw || account !== state.accountKey || state.aiExtract.running || state.aiSummary.running) throw Error('记录或生成状态已变化，请重试');
+      const note = xrhDecodeSharedHistory(raw);
+      // The original portable backend lacks rename_ai_history; store a validated title tail in the existing history JSON.
+      const updated = await invoke('update_ai_history_content',{id:String(id),content:xrhStoredNoteContent(note.content,note.shareData,value),accountKey:account});
+      if (xrhDecodeSharedHistory(updated || {}).title !== value) throw Error('名称保存结果未通过验证');
+      // Native builds can also keep the canonical title field in sync.
+      try { await invoke('rename_ai_history',{id:String(id),title:value,accountKey:account}); } catch {}
+      try { const names=xrhHistoryNames(account);names[`${kind}:${id}`]=value;localStorage.setItem(xrhHistoryNameKey(account),JSON.stringify(names)); } catch {}
+      if (account === state.accountKey) {
+        const mod = kind === 'summary' ? state.aiSummary : state.aiExtract;
+        const h = (mod.history || []).find(x => String(x.id) === String(id));
+        if(h){h.title=value;h.xrhCustomTitle=true;}
+        if(String(state.histViewer?.id) === String(id) && state.histViewer?.kind === kind){state.histViewer.title=value;state.histViewer.xrhCustomTitle=true;}
+      }
+      return true;
+    } catch(e) {showToast('名称未保存：'+String(e.message||e),'error');return false;}
+  }
+  function xrhHistoryExportFilename(item, fallback) {
+    return item?.xrhCustomTitle ? `${sanitizeFilename(item.title)}.md` : fallback;
+  }
+  async function xrhApplySavedHistoryName(kind, id, result, account) {
+    const filename = result?.filename || (result?.pdfPath || '').split(/[\\/]/).pop();
+    return !!(result?.ok && filename && id) && await xrhSetHistoryName(kind, id, filename, account);
+  }
   async function loadAiHistories() {
     const invoke = getInvoke();
     if (!invoke) return;
     try {
-      state.aiExtract.history = (await invoke('load_ai_history', { kind: 'extract', accountKey: state.accountKey })) || [];
-      state.aiSummary.history = (await invoke('load_ai_history', { kind: 'summary', accountKey: state.accountKey })) || [];
+      const account = state.accountKey;
+      const extracted = await invoke('load_ai_history', { kind: 'extract', accountKey: account });
+      const summarized = await invoke('load_ai_history', { kind: 'summary', accountKey: account });
+      if (state.accountKey !== account) return;
+      const names = xrhHistoryNames(account);
+      state.aiExtract.history = xrhApplyHistoryNames(extracted, 'extract', names);
+      state.aiSummary.history = xrhApplyHistoryNames(summarized, 'summary', names);
+      xrhRestoreLegacyPptPolicies(state.aiExtract.history, account);
+      const hv = state.histViewer;
+      if (hv) {const latest=(hv.kind==='summary'?state.aiSummary:state.aiExtract).history.find(h=>String(h.id)===String(hv.id));if(latest){hv.title=latest.title;hv.xrhCustomTitle=latest.xrhCustomTitle;}}
     } catch {}
   }
 
@@ -248,24 +563,6 @@
     return { blocks, items, count: chosen.length, partialWarnings, cueIndex };
   }
 
-  function isRetryableAiError(err) {
-    const s = String(err || '').toLowerCase();
-    return (
-      s.includes('429') ||
-      s.includes('too many requests') ||
-      s.includes('rate limit') ||
-      s.includes('10054') ||
-      s.includes('10060') ||
-      s.includes('timed out') ||
-      s.includes('timeout') ||
-      s.includes('connection reset') ||
-      s.includes('temporarily') ||
-      s.includes('502') ||
-      s.includes('503') ||
-      s.includes('504')
-    );
-  }
-
   function updateTaskChipDom(kind, task) {
     const chip = root.querySelector(`[data-ai-task-chip="${kind}:${task.id}"]`);
     if (!chip) return;
@@ -288,229 +585,6 @@
     mod.reasonAutoCollapsed = Boolean(task.reasonAutoCollapsed);
     mod.liveTokPerSec = task.tokPerSec || 0;
     for (const q of mod.queue || []) q.isFocused = q.id === task.id;
-  }
-
-  async function invokeAiChatStreaming(kind, course, systemPrompt, userPrompt, taskObj = null) {
-    const invoke = getInvoke();
-    const listen = window.__TAURI__?.event?.listen;
-    const mod = kind === 'extract' ? state.aiExtract : state.aiSummary;
-    const lookup = buildLiveLookupForCourse(course);
-    const task = taskObj || {
-      id: `single_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      label: '当前任务',
-      status: 'running',
-      chars: 0,
-      tokPerSec: 0,
-      reasoningMd: '',
-      resultMd: '',
-      reasoningOpen: true,
-      reasonAutoCollapsed: false,
-      usage: null,
-      elapsedSec: 0,
-      isFocused: true,
-    };
-
-    const runAttempt = async (attempt) => {
-      if (mod.cancelled) throw new Error('__CANCELLED__');
-      const streamId = `${kind}_${task.id}_${attempt}_${Date.now()}`;
-      if (!mod.activeStreamIds) mod.activeStreamIds = [];
-      mod.activeStreamIds.push(streamId);
-
-      let unlisten = null;
-      let flushTimer = null;
-      let lastRenderedReasonLen = 0;
-      task.status = 'running';
-      task.reasoningMd = '';
-      task.resultMd = '';
-      task.reasoningOpen = true;
-      task.reasonAutoCollapsed = false;
-      task.usage = null;
-      task.tokPerSec = 0;
-      task.chars = 0;
-
-      const isFocusedNow = () => !mod.focusedTaskId || mod.focusedTaskId === task.id;
-      if (isFocusedNow()) {
-        syncFocusedTaskToMod(kind, mod, task);
-        mod.lastUsage = null;
-      }
-      updateTaskChipDom(kind, task);
-
-      const tStreamStart = performance.now();
-      let capturedUsage = null;
-
-      const flushDom = () => {
-        flushTimer = null;
-        const elapsedSec = Math.max(0.2, (performance.now() - tStreamStart) / 1000);
-        const totalChars = (task.reasoningMd?.length || 0) + (task.resultMd?.length || 0);
-        const approxTokPerSec = Math.round(((totalChars / 1.55) / elapsedSec) * 10) / 10;
-        task.chars = totalChars;
-        task.tokPerSec = approxTokPerSec;
-        updateTaskChipDom(kind, task);
-
-        if (!isFocusedNow()) return;
-        mod.reasoningMd = task.reasoningMd;
-        mod.resultMd = task.resultMd;
-        mod.liveTokPerSec = approxTokPerSec;
-
-        const targetTab = kind === 'extract' ? 'ai_extract' : 'ai_summary';
-        if (state.activeTab !== targetTab) {
-          lastRenderedReasonLen = 0;
-          return;
-        }
-        const box = root.querySelector(`#xrh-ai-result-${kind}`);
-        const prog = root.querySelector(`#xrh-ai-${kind}-progress`);
-        const reasonEl = root.querySelector(`#xrh-ai-reason-body-${kind}`);
-        const reasonTitle = root.querySelector(`#xrh-ai-reason-title-${kind}`);
-        const reasonWrap = root.querySelector(`#xrh-ai-reason-wrap-${kind}`);
-
-        if (task.reasoningMd && reasonEl && mod.reasoningOpen) {
-          const nearBottom = reasonEl.scrollHeight - reasonEl.scrollTop - reasonEl.clientHeight < 48;
-          if (lastRenderedReasonLen > 0 && lastRenderedReasonLen <= task.reasoningMd.length) {
-            const delta = task.reasoningMd.slice(lastRenderedReasonLen);
-            if (delta) reasonEl.insertAdjacentText('beforeend', delta);
-          } else {
-            reasonEl.textContent = task.reasoningMd;
-          }
-          lastRenderedReasonLen = task.reasoningMd.length;
-          if (nearBottom) reasonEl.scrollTop = reasonEl.scrollHeight;
-        }
-        if (reasonTitle) {
-          reasonTitle.textContent = task.resultMd
-            ? `已深度思考（${task.reasoningMd.length} 字）`
-            : `正在深度思考…（${task.reasoningMd.length} 字 · ${approxTokPerSec} tok/s）`;
-        }
-
-        if (task.resultMd) {
-          if (reasonWrap && mod.reasoningOpen && !task.reasonAutoCollapsed) {
-            task.reasonAutoCollapsed = true;
-            mod.reasonAutoCollapsed = true;
-            mod.reasoningOpen = false;
-            task.reasoningOpen = false;
-            reasonWrap.classList.remove('is-open');
-            if (reasonEl) reasonEl.hidden = true;
-          }
-          if (box) box.innerHTML = renderMarkdown(task.resultMd, lookup);
-          else render();
-          if (prog) prog.textContent = `正在生成…（已输出 ${task.resultMd.length} 字 · ${approxTokPerSec} tok/s）`;
-        } else if (task.reasoningMd) {
-          if (prog) prog.textContent = '';
-          if (!reasonWrap) {
-            render();
-            lastRenderedReasonLen = task.reasoningMd.length;
-          }
-        }
-      };
-
-      const scheduleFlush = () => {
-        if (flushTimer !== null) return;
-        flushTimer = setTimeout(flushDom, 140);
-      };
-
-      if (listen) {
-        try {
-          unlisten = await listen('ai-stream-delta', (ev) => {
-            const p = ev?.payload || {};
-            if (p.streamId !== streamId) return;
-            if (p.usage) {
-              capturedUsage = p.usage;
-              task.usage = p.usage;
-              if (isFocusedNow()) mod.lastUsage = p.usage;
-            }
-            if (p.reasoning) {
-              task.reasoningMd += p.reasoning;
-              scheduleFlush();
-            }
-            if (p.delta) {
-              task.resultMd += p.delta;
-              scheduleFlush();
-            }
-          });
-        } catch {}
-      }
-
-      const tStart = performance.now();
-      try {
-        const full = await invoke('run_ai_chat', { systemPrompt, userPrompt, streamId });
-        if (flushTimer !== null) {
-          clearTimeout(flushTimer);
-          flushTimer = null;
-        }
-        const elapsedSec = Math.max(0.1, (performance.now() - tStart) / 1000);
-        task.elapsedSec = elapsedSec;
-        task.resultMd = full;
-        task.usage = capturedUsage;
-        task.status = 'done';
-        if (isFocusedNow()) {
-          mod.lastElapsedSec = elapsedSec;
-          mod.lastUsage = capturedUsage;
-          mod.resultMd = full;
-        }
-        updateTaskChipDom(kind, task);
-        if (capturedUsage && course) {
-          const pt = capturedUsage.promptTokens || 0;
-          const ct = capturedUsage.completionTokens || 0;
-          const cached = capturedUsage.cachedTokens || 0;
-          const entry = {
-            promptTokens: pt,
-            completionTokens: ct,
-            cachedTokens: cached,
-            totalTokens: capturedUsage.totalTokens || (pt + ct),
-            elapsedSec,
-            hitRate: pt > 0 ? Math.round((cached / pt) * 1000) / 10 : 0,
-            lessonsCount: mod.selectedIds.length,
-            updatedAt: Date.now(),
-          };
-          mod.usageByCourse = saveAiCourseUsage(kind, course.courseName, entry);
-        }
-        return full;
-      } finally {
-        if (flushTimer !== null) clearTimeout(flushTimer);
-        if (typeof unlisten === 'function') unlisten();
-        mod.activeStreamIds = (mod.activeStreamIds || []).filter((id) => id !== streamId);
-      }
-    };
-
-    const maxRetries = 2;
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        return await runAttempt(attempt);
-      } catch (err) {
-        const msg = String(err || '');
-        if (msg.includes('__CANCELLED__') || mod.cancelled) {
-          task.status = 'cancelled';
-          updateTaskChipDom(kind, task);
-          throw new Error('__CANCELLED__');
-        }
-        if (attempt < maxRetries && isRetryableAiError(msg)) {
-          const delayMs = attempt === 0 ? 1500 : 3500;
-          task.status = 'pending';
-          updateTaskChipDom(kind, task);
-          const chipMeta = root.querySelector(`[data-ai-task-chip="${kind}:${task.id}"] .xrh-ai-task-meta`);
-          if (chipMeta) chipMeta.textContent = `重试中(${attempt + 1}/${maxRetries})…`;
-          await new Promise((r) => setTimeout(r, delayMs));
-          continue;
-        }
-        task.status = 'error';
-        task.error = msg;
-        updateTaskChipDom(kind, task);
-        throw err;
-      }
-    }
-  }
-
-  async function runWithConcurrency(items, limit, worker) {
-    const results = new Array(items.length);
-    let nextIdx = 0;
-    const n = Math.max(1, Math.min(limit, items.length));
-    const runners = Array.from({ length: n }, async () => {
-      while (true) {
-        const idx = nextIdx++;
-        if (idx >= items.length) return;
-        results[idx] = await worker(items[idx], idx);
-      }
-    });
-    await Promise.all(runners);
-    return results;
   }
 
   function getGeneratedLiveIdsForCourse(kind, course) {
@@ -559,27 +633,296 @@
     });
   }
 
+  // ==================== PPT 图文对照数据准备 ====================
+  function xrhPptMapKey(courseName, liveId) {
+    return `${courseName || ''}||${liveId}`;
+  }
+  function xrhPptLoadMap() {
+    try { return JSON.parse(localStorage.getItem('xrh_ai_ppt_map') || '{}') || {}; } catch { return {}; }
+  }
+  function xrhPptSaveMapEntry(courseName, liveId, manifestPath) {
+    try {
+      const m = xrhPptLoadMap();
+      m[xrhPptMapKey(courseName, liveId)] = manifestPath;
+      localStorage.setItem('xrh_ai_ppt_map', JSON.stringify(m));
+    } catch {}
+  }
+  function xrhSharedPptRows(account = state.accountKey) {
+    try { return JSON.parse(localStorage.getItem('xrh_shared_ppt_v1_' + (account || 'default')) || '[]') || []; } catch { return []; }
+  }
+  function xrhSharedPptPut(row, account = state.accountKey) {
+    if (!row?.manifestPath || !row.liveId) return;
+    try {
+      const rows = xrhSharedPptRows(account);
+      const i = rows.findIndex(r => r.manifestPath === row.manifestPath && String(r.liveId) === String(row.liveId));
+      const merged = {...(i >= 0 ? rows[i] : {}), ...row};
+      merged.id = 'shared:' + merged.liveId + ':' + merged.manifestPath;
+      merged.createdAt = merged.createdAt || String(Date.now());
+      if (i >= 0) rows.splice(i,1);
+      rows.unshift(merged);
+      localStorage.setItem('xrh_shared_ppt_v1_' + (account || 'default'), JSON.stringify(rows.slice(0,500)));
+    } catch {}
+  }
+  function xrhSharedPptHistory(nativeRows = []) {
+    const rows = xrhSharedPptRows(), keys = new Map();
+    const add = r => {
+      if (!r?.manifestPath || !r.liveId) return;
+      const key = String(r.liveId) + '|' + r.manifestPath;
+      const old = keys.get(key);
+      keys.set(key, {...old, ...r, nativeIds:[...(old?.nativeIds || []), ...(r.nativeIds || [])]});
+    };
+    nativeRows.forEach(r => add({...r,nativeIds:[r.id]}));
+    rows.forEach(add);
+    // Old AI exports stored only the exact course/period-to-manifest association.
+    const legacy = xrhPptLoadMap();
+    for (const c of state.courses || []) for (const ses of c.sessions || []) for (const p of getSessionPlayablePeriods(ses)) {
+      const liveId = String(p.id), manifestPath = legacy[xrhPptMapKey(c.courseName,liveId)];
+      if (!manifestPath || keys.has(liveId+'|'+manifestPath)) continue;
+      const label = `第${ses.week}周 周${ses.weekDay} 第${p.jie || ses.primaryJie || '?'}节`;
+      const pdf = xrhAutoPptHistory().find(r => r.courseName === c.courseName && (r.liveId === liveId || String(r.pdfPath || '').includes('-'+liveId+'-AI-PPT-')));
+      const row = {courseName:c.courseName,liveId,label,manifestPath,streamIdx:1,keepBrief:false,source:'ai',slideCount:0,...(pdf ? {pdfPath:pdf.pdfPath,dir:pdf.dir} : {})};
+      xrhSharedPptPut(row); add({...row,id:'shared:'+liveId+':'+manifestPath});
+    }
+    return [...keys.values()].sort((a,b) => Number(b.createdAt || 0)-Number(a.createdAt || 0));
+  }
+  function xrhForgetSharedPpt(h) {
+    try {
+      const key = 'xrh_shared_ppt_v1_' + (state.accountKey || 'default');
+      localStorage.setItem(key,JSON.stringify(xrhSharedPptRows().filter(r => !(r.manifestPath === h.manifestPath && String(r.liveId) === String(h.liveId)))));
+      const map = xrhPptLoadMap();
+      for (const k of Object.keys(map)) if (map[k] === h.manifestPath && k.endsWith('||'+h.liveId)) delete map[k];
+      localStorage.setItem('xrh_ai_ppt_map',JSON.stringify(map));
+    } catch {}
+  }
+  async function xrhFindReusablePpt(courseName, liveId, streamIdx, keepBrief, nativeRows = []) {
+    const candidates = xrhSharedPptHistory(nativeRows).filter(r => String(r.liveId) === String(liveId) && r.courseName === courseName &&
+      r.streamIdx === streamIdx && (!keepBrief || r.keepBrief === true));
+    for (const row of candidates) {
+      try {
+        const data = await getInvoke()('load_ppt_manifest',{manifestPath:row.manifestPath});
+        const slides = xrhNormalizePptSlides(data?.slides);
+        if (!slides.length || slides.some(s=>!s.path)) continue;
+        return {row, data, slides};
+      } catch {}
+    }
+    return null;
+  }
+  function xrhAutoPptHistory() {
+    try { return JSON.parse(localStorage.getItem('xrh_auto_ppt_' + (state.accountKey || 'default')) || '[]') || []; } catch { return []; }
+  }
+  function xrhRecordAutoPpt(courseName, label, result, liveId, manifestPath) {
+    if (!result?.pdfPath) return;
+    try {
+      const rows = xrhAutoPptHistory().filter((r) => r.pdfPath !== result.pdfPath);
+      rows.unshift({courseName, label, liveId, manifestPath, pdfPath:result.pdfPath, dir:result.outDir || '', createdAt:Date.now()});
+      if (liveId && manifestPath) xrhSharedPptPut({courseName,label,liveId,manifestPath,pdfPath:result.pdfPath,dir:result.outDir || ''});
+      localStorage.setItem('xrh_auto_ppt_' + (state.accountKey || 'default'), JSON.stringify(rows.slice(0,200)));
+    } catch {}
+  }
+  function xrhNormalizePptSlides(rawSlides) {
+    return (rawSlides || []).map((s) => ({
+      id: s.id || s.filename || '',
+      path: s.path || '',
+      startSec: Number(s.start_sec ?? s.startSec ?? 0) || 0,
+      endSec: Number(s.end_sec ?? s.endSec ?? 0) || 0,
+      timeLabel: s.time_label || s.timeLabel || '',
+      thumb: s.thumb || '',
+      isBrief: Boolean(s.is_brief ?? s.isBrief),
+    })).filter((s) => s.path || s.thumb);
+  }
+  function xrhCacheSlidesForSession(session, slides) {
+    if (!slides || !slides.length) return;
+    if (session?.primaryId != null) xrhAiPptCache[String(session.primaryId)] = slides;
+  }
+  function xrhRememberPptManifest(session, manifestPath) {
+    if (!manifestPath) return;
+    if (session?.primaryId != null) xrhAiPptManifestByLive[String(session.primaryId)] = manifestPath;
+  }
+  function xrhValidPptSlides(liveId) {
+    return (xrhAiPptCache[liveId] || []).filter(s => !s.isBrief);
+  }
+  async function xrhGetPptVisionForLesson(session, slides, mod) {
+    const invoke = getInvoke();
+    if (!invoke || !slides || !slides.length) return { byIndex: {}, excluded: [] };
+    const liveId = String(session.primaryId);
+    const manifestPath = xrhAiPptManifestByLive[liveId] || "";
+    const cached = xrhAiPptVision[liveId];
+    if (cached && cached.manifestPath === manifestPath) return cached;
+    try {
+      const cfg = await invoke('get_ai_config');
+      if (cfg && cfg.visionFollowText === false) {
+        const okVision = cfg.visionModel && cfg.visionBaseUrl && (cfg.hasVisionApiKey || cfg.hasApiKey);
+        if (!okVision) {
+          showToast('尚未配置识图模型：请到 设置 → AI 模型配置 → 识图模型 填写支持图片的模型和 API Key', 'error');
+          return { byIndex: {}, excluded: [] };
+        }
+      }
+    } catch {}
+    const cacheKey = manifestPath ? 'xrh_ppt_desc_v2_' + manifestPath : '';
+    if (cacheKey) {
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const obj = JSON.parse(raw);
+          if (obj && obj.byIndex && Object.keys(obj.byIndex).length) {
+            xrhAiPptVision[liveId] = {...obj, manifestPath};
+            return xrhAiPptVision[liveId];
+          }
+        }
+      } catch {}
+    }
+    const pathIndices = slides.map((s, i) => s.path && !s.isBrief ? i : -1).filter((i) => i >= 0);
+    const paths = pathIndices.map((i) => slides[i].path);
+    if (!paths.length) return { byIndex: {}, excluded: [] };
+    mod.progressText = `正在用 AI 识图分析 PPT（共 ${paths.length} 张），请稍候…`;
+    render();
+    try {
+      const res = await invoke('ai_filter_ppt_slides', { slides: paths });
+      const reasonsCount = res?.reasons ? Object.keys(res.reasons).length : 0;
+      if (!res || res.ok === false || reasonsCount === 0) {
+        throw new Error(res?.error || '识图模型未返回内容（请确认已配置支持图片的识图模型）');
+      }
+      const vision = { manifestPath, byIndex: {}, excluded: (res.excludedIndices || []).map((i) => pathIndices[Number(i)]).filter((i) => i !== undefined) };
+      for (const [k, v] of Object.entries(res.reasons || {})) {
+        if (v && String(v).trim() && pathIndices[Number(k)] !== undefined) vision.byIndex[String(pathIndices[Number(k)])] = String(v).trim();
+      }
+      xrhAiPptVision[liveId] = vision;
+      if (cacheKey) { try { localStorage.setItem(cacheKey, JSON.stringify(vision)); } catch {} }
+      return vision;
+    } catch (err) {
+      showToast(`识图失败，将继续按教师字幕生成：${err}`, 'info');
+      return { byIndex: {}, excluded: [] };
+    }
+  }
+  async function xrhGetSlidesForLesson(course, session, mod, idx, total) {
+    const invoke = getInvoke();
+    if (!invoke) return [];
+    const liveId = String(session.primaryId);
+    const label = `第${session.week}周${session.sectionLabel || ''}`;
+    if (xrhAiPptCache[liveId] && xrhAiPptCache[liveId].length) return xrhAiPptCache[liveId];
+    const primaryKey = liveId;
+    const nativeRows = await invoke('load_ppt_history',{accountKey:state.accountKey}).catch(()=>[]);
+    const reuse = await xrhFindReusablePpt(course.courseName,liveId,1,false,nativeRows);
+    if (reuse) {
+      xrhCacheSlidesForSession(session,reuse.slides);
+      xrhRememberPptManifest(session,reuse.row.manifestPath);
+      xrhPptSaveMapEntry(course.courseName,liveId,reuse.row.manifestPath);
+      xrhSharedPptPut({...reuse.row,slideCount:reuse.slides.length});
+      mod.progressText = `复用已有 PPT（${label}，${reuse.slides.length} 页）`;
+      render();
+      return reuse.slides;
+    }
+    mod.progressText = `正在提取 PPT 截图 ${idx + 1}/${total}（${label}）…（视频较长时需要一点时间）`;
+    render();
+    let unlistenPpt = null;
+    try {
+      const listen = window.__TAURI__?.event?.listen;
+      if (listen) {
+        unlistenPpt = await listen('ppt-progress', (ev) => {
+          const p = ev?.payload || {};
+          if (p.msg) {
+            mod.progressText = `提取 PPT（${idx + 1}/${total} ${label}）：${p.msg}`;
+            const el = root.querySelector('#xrh-ai-extract-progress');
+            if (el) el.textContent = mod.progressText;
+          }
+        });
+      }
+    } catch {}
+    try {
+      const resp = await invoke('fetch_mp4_urls', { liveId, workDetailId: null });
+      const urls = Array.isArray(resp?.urls) ? resp.urls : [];
+      if (!urls.length) throw new Error(resp?.error || '未获取到视频流地址');
+      const mp4Url = urls[1] || urls[0];
+      const out = await invoke('start_ppt_preview', { mp4Url, outputName: `AI_${course.courseName}_${label}`, keepBrief: true });
+      if (!out?.ok) throw new Error(out?.error || 'PPT 提取失败');
+      const slides = xrhNormalizePptSlides(out.slides);
+      if (out.manifestPath) {
+        xrhPptSaveMapEntry(course.courseName, primaryKey, out.manifestPath);
+        xrhRememberPptManifest(session, out.manifestPath);
+        xrhSharedPptPut({courseName:course.courseName,liveId,label,manifestPath:out.manifestPath,slideCount:slides.length,streamIdx:1,keepBrief:true,source:'ai'});
+      }
+      xrhCacheSlidesForSession(session, slides);
+      return slides;
+    } catch (err) {
+      showToast(`「${label}」PPT 截图提取失败：${err}`, 'error');
+      return [];
+    } finally {
+      if (typeof unlistenPpt === 'function') { try { unlistenPpt(); } catch {} }
+    }
+  }
+  async function xrhPreparePptForLessons(course, targetIds, mod, usePptVision = false) {
+    const idSet = new Set((targetIds || []).map(String));
+    const sessions = (course.sessions || []).filter((s) => idSet.has(String(s.primaryId)));
+    sessions.sort((a, b) => (a.week - b.week) || (a.weekDay - b.weekDay));
+    const periods = sessions.flatMap((s) => getSessionPlayablePeriods(s).map((p) => ({ ...s, primaryId:p.id, primaryJie:p.jie, periods:[p], sectionLabel:` 周${s.weekDay} 第${p.jie || s.primaryJie || '?'}节` })));
+    let saved = 0;
+    for (let i = 0; i < periods.length && !mod.cancelled; i++) {
+      const s = periods[i];
+      const slides = await xrhGetSlidesForLesson(course, s, mod, i, periods.length);
+      if (slides && slides.length) {
+        if (mod.cancelled) break;
+        if (usePptVision) await xrhGetPptVisionForLesson(s, slides, mod);
+        if (mod.cancelled) break;
+        const liveId = String(s.primaryId);
+        const selected = xrhValidPptSlides(liveId);
+        const manifestPath = xrhAiPptManifestByLive[liveId];
+        try {
+          const result = await getInvoke()('export_ppt_from_selection', {
+            courseName:course.courseName, manifestPath,
+            selectedIds:(selected.length ? selected : slides).map((p) => p.id),
+            outputName:sanitizeFilename(`${course.courseName}-第${s.week}周${s.sectionLabel}-${liveId}-AI-PPT-${Date.now()}`),
+            customPick:false, vttContent:null
+          });
+          if (!result?.ok) throw new Error(result?.error || '保存失败');
+          saved++;
+          xrhRecordAutoPpt(course.courseName, `第${s.week}周${s.sectionLabel}`, result, liveId, manifestPath);
+          showToast(`PPT 已保存：${result.pdfPath || result.outDir || ''}`, 'success');
+        } catch (err) { showToast(`PPT 自动保存失败：${err}`, 'error'); }
+      }
+    }
+    return saved;
+  }
+
+  function xrhPptPromptBlock(it) {
+    const lines = [];
+    for (const p of getSessionPlayablePeriods(it.session)) {
+      const id = String(p.id), vision = xrhAiPptVision[id];
+      if (!vision || vision.manifestPath !== (xrhAiPptManifestByLive[id] || '')) continue;
+      const excluded = new Set((vision.excluded || []).map(Number));
+      (xrhAiPptCache[id] || []).forEach((slide, i) => {
+        const desc = vision.byIndex?.[String(i)];
+        if (slide.isBrief || excluded.has(i) || !desc) return;
+        const anchor = (it.cues || []).find(c => String(c.liveId) === id && c.sec >= slide.startSec && c.sec <= slide.endSec && String(c.text || '').trim().length >= 8);
+        lines.push(`[PPT 第${it.session.week}周第${p.jie}节 ${slide.timeLabel || ''}] ${desc}${anchor ? `（对应字幕线索：${String(anchor.text).slice(0, 24)}）` : ''}`);
+      });
+    }
+    return lines.length ? `\n\nPPT 识图补充（仅作为字幕讲解的辅助材料，可能有识别误差）：\n${lines.join('\n')}` : '';
+  }
+
   const EXTRACT_SYSTEM_PROMPT =
     '你是一名细致、务实的大学课程助教。请基于提供的课堂字幕内容，按用户要求的维度提取具体且有价值的提醒信息。\n' +
     '【完整性与防遗漏规则】\n' +
     '1. 请仔细检查**每一小节的开头与结尾段落**，以及课堂中老师**反复强调、语气加重**的地方，教师通常在此布置作业、强调易错点、预告考试范围或说明提交要求。\n' +
     '2. 课堂字幕为语音识别（ASR）生成，可能存在同音错别字或口语化表达（例如："平时成绩/平时分/随堂/签到/点名"、"作业/大作业/习题册/图纸/报告/论文/发邮箱/下周交/截止"、"考不考/重点/会考/常错/易错/扣分/必须掌握/注意/选择/填空/计算/证明"、"不考/跳过/了解即可"）。请结合上下文合理识别，不要因为老师没有直说“考试”二字就漏掉关键考点或易错提醒！\n' +
-    '3. 每条提取出来的要点必须在末尾附带一句**来自字幕原文的连续 8～15 字短句**作为精准出处（不要自己编造时间戳），严格使用格式：[原文:字幕原话片段]（如 [原文:班级已经建立微信群请大家加入]）。\n' +
+    '3. 正文将教师口语、提醒融入完整通顺的知识讲解，纠正明显字幕错字，不逐字复读。每项实质要点末尾附 [原文:连续8～15字字幕片段] 供程序定位回放；只选紧扣要点的真实片段，避开语气词、半句话与重复，不在正文复述定位片段，不编造时间戳。\n' +
     '4. 思考时请仅列提纲与关键定位，严禁在思考过程中逐字复述字幕原文。\n' +
-    '5. 使用清晰的 Markdown 排版，数学公式请用 `$...$` 或 `$$...$$` 表示。';
+    '5. 使用清晰的 Markdown 排版，数学公式请用 `$...$` 或 `$$...$$` 表示；使用完整 LaTeX 命令与配对括号，公式内不混用 Markdown 加粗。';
 
   const SUMMARY_SYSTEM_PROMPT =
     '你是一名大学课程笔记整理专家。请严格基于提供的课堂字幕内容做全面、结构化的归纳总结，不要遗漏任何主要知识点或教师布置的作业/要求。\n' +
     '【完整性与防遗漏规则】\n' +
     '1. 请同时留意**每一小节的开头与结尾段落**的作业布置、课程通知与下节预告。\n' +
-    '2. 字幕为语音识别（ASR）生成，请结合上下文自动纠正明显同音错别字（尤其是专业术语与课程要求）。\n' +
+    '2. 根据上下文纠正明显字幕错字，将口语整理成自然、连贯的讲解。只有教师确实强调的要求或提醒才自然注明，不生硬引用零碎原话。\n' +
     '3. 输出结构包含：## 本次内容总览、## 知识大纲、## 核心概念与结论/公式、## 课堂例题与讲解思路、## 课后复习与作业/要求。\n' +
     '4. 思考时请仅列提纲与关键定位，严禁在思考过程中逐字复述字幕原文。\n' +
-    '5. 使用清晰的 Markdown 排版，数学公式请用 `$...$` 或 `$$...$$` 表示。';
+    '5. 使用清晰的 Markdown 排版，数学公式请用 `$...$` 或 `$$...$$` 表示；使用完整 LaTeX 命令与配对括号，公式内不混用 Markdown 加粗。';
 
   async function runAiTaskPipeline(kind) {
+    if(xrhShareImportBusy){showToast('笔记正在导入，请稍候','info');return;}
     const isExtract = kind === 'extract';
     const mod = isExtract ? state.aiExtract : state.aiSummary;
+    const usePpt = isExtract && xrhWantsPpt(mod);
+    const usePptVision = Boolean(usePpt && mod.tags?.pptVision);
     const course = state.courses.find((c) => c.key === mod.courseKey);
     const invoke = getInvoke();
     if (!course || !invoke || mod.running) return;
@@ -594,6 +937,7 @@
       if (mod.tags.exam) chosenDims.push('考试重点（考点、题型、重点章节、不考内容，以及老师反复强调的核心概念、易错点、常扣分点与必须掌握的内容）');
       if (mod.tags.req) chosenDims.push('课程要求（平时分/实验/期末分数划分、考勤、作业布置与截止时间、格式与规范要求）');
       if (mod.tags.other) chosenDims.push('其他注意事项（调课、答疑、参考书、提交方式、工具/软件/平台使用、时间与进度提醒、下节课预告等）');
+      if (usePpt) chosenDims.push('结合 PPT 讲题：依据字幕和题目文字，' + (usePptVision ? '参考 PPT 转写，' : '保留原图，不识图，') + '逐题完整解析条件、方法、公式、推导和结论，保留真实定位。');
       if (mod.customPrompt.trim()) chosenDims.push(`用户自定义重点：${mod.customPrompt.trim()}`);
       if (chosenDims.length === 0) {
         mod.error = '请至少勾选一个提取维度或输入自定义要求';
@@ -628,6 +972,7 @@
     };
 
     mod.running = true;
+    mod.preparing = true;
     mod.cancelled = false;
     mod.previewHidden = false;
     mod.error = '';
@@ -635,21 +980,30 @@
     mod.focusedTaskId = null;
     mod.activeStreamIds = [];
     mod.resultMd = '';
+    mod.activeHistoryId=null;mod.viewingHistory=false;mod.resultPpt=usePpt;
     mod.reasoningMd = '';
     mod.runningCourseName = course.courseName;
     mod.runningSemesterId = state.currentSemesterId || '';
     mod.progressText = '准备读取选中课次字幕…';
     invoke('reset_ai_cancel').catch(() => {});
     render();
+    try {
+      if (usePpt) {
+        const saved = await xrhPreparePptForLessons(course, targetIds, mod, usePptVision);
+        mod.progressText = `已保存 ${saved} 份 PPT PDF，正在读取字幕…`;
+        render();
+      }
+    } catch (err) {
+      console.warn('[XRH] PPT 准备失败', err);
+    }
 
-    const systemPrompt = isExtract ? EXTRACT_SYSTEM_PROMPT : SUMMARY_SYSTEM_PROMPT;
-    // Prefix cache optimization: immutable course transcript ALWAYS comes before mutable dimensions/questions
-    const buildLessonPrompt = (it) =>
-      isExtract
-        ? `课程：${course.courseName}\n课次：${it.label}\n\n课堂字幕：\n${it.block}\n\n---\n请根据以上字幕，提取以下维度：\n- ${chosenDims.join('\n- ')}`
-        : `课程：${course.courseName}\n课次：${it.label}\n\n全部字幕内容：\n${it.block}`;
+    const systemPrompt = isExtract ? EXTRACT_SYSTEM_PROMPT + (usePpt ? '\nPPT 对照详细讲解（优先于抽取规则）：将课堂字幕和实际可得的题目文字编成详尽、准确、可以独立学习的教材式讲义。' + (usePptVision ? '若有 PPT 转写文字，用它核对题干、条件、公式和图示；识别不清或与字幕冲突时说明不确定。' : '没有图片识别时，仅使用教师字幕、用户提供的题目文字和已知条件；缺失的图示或题目条件注明见配图，不得杜撰。') + '每个例题必须使用独立的 **题目** 与 **讲解** 段落（可用 ### 例题：主题 作为标题）。题目整理已知、求什么和条件；讲解应像一篇真正的详细解题解析，而非课堂摘要。开头明确解题目标和思路，解释选择该方法的原因及条件，逐步展示公式来源、代入、变形、推导、计算及结论，解释容易跳步或难理解之处。在不改变原题条件的前提下，根据题目独立完善解析，主动补齐课堂省略的中间过程和必要基础知识。用完整段落和必要数学公式组织内容，信息充分、能让没听课的学生也能独立复现解法；逐题完整解析，不止列结论。先保证正确、完整，再考虑篇幅；不设人为字数上限，不为凑字数重复。非例题按知识脉络详细展开定义、原理、使用条件与例子。老师的讲解先理解再用完整书面语自然融入推导；确有特别强调时才用“老师提醒”等表述，并说明强调的内容和原因。勿将口误、ASR错字、半截句子直接引用；术语可确定时直接用正确术语，不写“字幕中的某词应理解为某词”。已讲清的概念不再附一句老师的同义复述，也勿将自行推导冒充老师原话。全文不用“AI 补充”“AI 解析”“AI 推断”“接下来由 AI”等自我标注、来源说明或专门补充栏目，直接把正确解释融入题目解析。只在题意不足、存在矛盾或结果不确定时简洁说明。题目和主要推导按实际讲解位置各留一处 [原文:连续8～15字字幕片段]，用作隐藏定位而非正文引用，以保留回放和 PPT 配图。不同题目或配图分别定位；不要每句话硬加出处，不要把碎片另列或重复进正文，不编造时间戳。' : '\n本任务仅根据字幕和用户提供的文字，不附加 PPT 图片或图文对照。') : SUMMARY_SYSTEM_PROMPT;
+    const buildLessonPrompt = (it) => isExtract
+      ? `课程：${course.courseName}\n课次：${it.label}\n\n课堂字幕：\n${it.block}${usePptVision ? xrhPptPromptBlock(it) : ''}\n\n---\n请根据以上字幕${usePptVision ? '及已提供的 PPT 识图补充' : ''}，提取以下维度：\n- ${chosenDims.join('\n- ')}`
+      : `课程：${course.courseName}\n课次：${it.label}\n\n全部字幕内容：\n${it.block}`;
 
     try {
+      if (mod.cancelled) throw new Error('__CANCELLED__');
       const cfg = await invoke('get_ai_config').catch(() => ({ concurrency: 3 }));
       const concurrency = Math.max(1, Math.min(5, Number(cfg?.concurrency || 3)));
 
@@ -661,6 +1015,7 @@
 
       if (mod.cancelled) throw new Error('__CANCELLED__');
       if (items.length === 0) {
+        mod.preparing = false;
         mod.error = isExtract ? '所选课次暂无官方字幕可供分析' : '所选课次暂无官方字幕可供总结';
         mod.running = false;
         render();
@@ -670,15 +1025,12 @@
         showToast(`注意：${partialWarnings.join('、')} 字幕不完整`, 'info');
       }
 
-      const resolveOutput = (rawMd, cues) => (isExtract ? replaceQuotesWithTimestamps(rawMd, cues || cueIndex) : rawMd);
-      const isPerLesson = mod.outputMode === 'per_lesson' && items.length > 1;
-      const useMapReduce = !isPerLesson && items.length > 1;
 
       if (dupPolicy === 'overwrite') {
         await deleteOldHistoryForLiveIds(items.map((x) => x.liveId));
       }
 
-      const outputMode = mod.outputMode === 'per_lesson' && items.length > 1 ? 'per_lesson' : 'merge';
+      const outputMode = mod.outputMode !== 'merge' && items.length > 1 ? 'per_lesson' : 'merge';
       const reqItems = items.map((it, idx) => ({
         id: `l_${idx}`,
         liveId: String(it.liveId),
@@ -700,10 +1052,13 @@
         ? `课程：${course.courseName}\n\n以下是 ${items.length} 节课分别提取出的要点：`
         : `课程：${course.courseName}\n\n请将以下 ${items.length} 节课的分节笔记整合为一份结构清晰、无遗漏的课程总复习笔记（保留所有核心公式、例题思路与课后作业/要求）：`;
       const reduceSuffix = isExtract
-        ? `---\n请按维度合并去重汇总，提取维度：\n- ${chosenDims.join('\n- ')}\n**严禁删减任何作业要求、考试重点或末尾的 [第X周第Y节 MM:SS] / [原文:...] 出处**。`
+        ? `---\n请按维度合并去重汇总，提取维度：\n- ${chosenDims.join('\n- ')}\n**保留所有作业要求和考试重点；真实 [第X周第Y节 MM:SS] / [原文:...] 出处应就近对应原有讲解，合并重复时间点，每段最多2处，不集中堆在末尾。**${usePpt ? '按课次保留所有例题的完整题干、条件、方法理由、公式来源、逐步推导及结论，不压缩为公式清单。课堂提醒自然融入，不写“AI 补充”等自我标注。' : ''}`
         : '';
 
       await syncBgAiStatusOnMount();
+      if (mod.cancelled) throw new Error('__CANCELLED__');
+      mod.preparing = false;
+      if(isExtract)localStorage.setItem(xrhPptRunKey(),JSON.stringify({course:course.courseName,at:Date.now(),enabled:usePpt}));
       const st = await invoke('start_bg_ai_batch', {
         req: {
           kind,
@@ -721,6 +1076,7 @@
       showToast(`已启动后台 AI ${isExtract ? '要点提取' : '归纳总结'}`, 'info');
     } catch (err) {
       const msg = String(err || '');
+      mod.preparing = false;
       mod.running = false;
       mod.progressText = '';
       mod.error = msg.includes('__CANCELLED__') ? '' : msg;
@@ -736,6 +1092,8 @@
   function applyBgAiBatchStatus(kind, st, showFinishToast = false) {
     if (!st) return;
     const mod = kind === 'extract' ? state.aiExtract : state.aiSummary;
+    if (mod.preparing) return;
+    if(kind==='extract')xrhSyncPptBatch(mod,st);
     const wasRunning = mod.running;
     mod.running = Boolean(st.running);
     mod.progressText = st.progressText || '';
@@ -750,7 +1108,8 @@
     if (Array.isArray(st.queue)) {
       const prevMap = new Map((mod.queue || []).map((q) => [q.id, q]));
       mod.queue = st.queue.map((q) => {
-        const prev = prevMap.get(q.id);
+        const candidate = prevMap.get(q.id);
+        const prev = candidate && candidate.streamId === (q.streamId || '') ? candidate : null;
         const startMs = prev?.streamStartMs || (q.startedAtMs ? Number(q.startedAtMs) : 0);
         return {
           id: q.id,
@@ -781,9 +1140,9 @@
         }
       }
       const focused = mod.queue.find((q) => q.isFocused);
-      if (focused && (focused.resultMd || focused.reasoningMd)) {
-        mod.resultMd = focused.resultMd || mod.resultMd;
-        mod.reasoningMd = focused.reasoningMd || mod.reasoningMd;
+      if (focused) {
+        mod.resultMd = focused.resultMd || '';
+        mod.reasoningMd = focused.reasoningMd || '';
       }
     }
     if (st.resultMd && !st.running) mod.resultMd = st.resultMd;
@@ -816,11 +1175,11 @@
     }
     if (listen && !bgAiDeltaUnlisten) {
       try {
-        let timer = null;
+        const timers = {};
         const schedule = (kind) => {
-          if (timer) return;
-          timer = setTimeout(() => {
-            timer = null;
+          if (timers[kind]) return;
+          timers[kind] = setTimeout(() => {
+            delete timers[kind];
             if (state.activeTab !== `ai_${kind}`) return;
             const mod = kind === 'extract' ? state.aiExtract : state.aiSummary;
             const focused = (mod.queue || []).find((q) => q.isFocused) || (mod.queue || [])[0];
@@ -934,6 +1293,7 @@
         return;
       }
       const taskName = isExtract ? '要点提取' : '字幕归纳总结';
+      const pptEnabled=isExtract&&xrhWantsPpt(mod);
       const promptGuide = [
         `# 外部 AI 任务操作指南（西电课程回放中心 · ${taskName}）`,
         '',
@@ -942,8 +1302,9 @@
         '',
         '## 内容要求',
         isExtract
-          ? '- 按「考试重点」「课程要求」「其他注意事项」提取所有实质性提醒，每条要点末尾必须附带一句 8～15 字连续字幕原话：`[原文:字幕原话片段]`（不要自己编造时间戳，应用会自动回溯转换成原视频跳转按钮）。'
+          ? '- 按「考试重点」「课程要求」「其他注意事项」提取所有实质性提醒，正文自然转述，勿复读零碎口语；每项实质要点末尾附定位标记 `[原文:连续8～15字字幕片段]`（不要自己编造时间戳，应用会自动回溯转换成原视频跳转按钮）。'
           : '- 输出结构包含：`## 本次内容总览`、`## 知识大纲`、`## 核心概念与结论/公式`、`## 课堂例题与讲解思路`、`## 课后复习与作业/要求`。',
+        pptEnabled?'用户明确要求结合 PPT（由应用在导入后按出处匹配图片，不自行编造图片）。':'本任务只使用字幕，不附加 PPT，也不自行编造图片。',
         '- 数学公式请使用标准 LaTeX（`$...$` 或 `$$...$$`）。',
         '',
         '## 引用与内容校验的强制约束',
@@ -1001,6 +1362,7 @@
         '  "version": 1,',
         `  "kind": "${kind}",`,
         `  "dupPolicy": "${dupPolicy}",`,
+        `  "pptEnabled": ${pptEnabled},`,
         `  "courseName": "${course.courseName}",`,
         '  "items": [',
         '    {',
@@ -1024,6 +1386,7 @@
         semesterId: state.currentSemesterId || 'default',
         kind,
         dupPolicy,
+        pptEnabled,
         items: items.map((it) => ({ liveId: it.liveId, label: it.label, text: it.block })),
       }, null, 2);
       const subsMd = items.map((it) => `# ${it.label}\n\n${it.block}`).join('\n\n---\n\n');
@@ -1103,7 +1466,7 @@
           }
         }
         const title = String(it.title || `${courseName} · ${it.label || '外部AI'} ${targetKind === 'extract' ? '要点' : '总结'}`);
-        await invoke('save_ai_history', {
+        const saved = await invoke('save_ai_history', {
           kind: targetKind,
           courseName,
           title,
@@ -1111,6 +1474,7 @@
           accountKey: state.accountKey,
           liveIds,
         });
+        if(saved?.id&&targetKind==='extract')xrhSetPptPolicy([saved.id],data.pptEnabled===true);
         savedCount++;
       }
       await loadAiHistories();

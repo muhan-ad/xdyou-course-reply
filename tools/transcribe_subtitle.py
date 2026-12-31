@@ -97,6 +97,8 @@ def run_download_model(model_req: str, models_dir: str, use_mirror: bool) -> int
     return 0
 
 
+_NVIDIA_DLL_HANDLES = {}
+
 def register_nvidia_dll_dirs() -> None:
     """Expose pip-installed nvidia-cublas-cu12 / nvidia-cudnn-cu12 DLL folders on Windows."""
     if os.name != "nt":
@@ -123,10 +125,11 @@ def register_nvidia_dll_dirs() -> None:
             for sub in ("cublas", "cudnn", "cuda_runtime", "cuda_nvrtc"):
                 b = nv / sub / "bin"
                 if b.is_dir():
-                    b_str = str(b)
+                    b_str = str(b.resolve())
                     extra_paths.append(b_str)
                     try:
-                        os.add_dll_directory(b_str)
+                        if b_str not in _NVIDIA_DLL_HANDLES:
+                            _NVIDIA_DLL_HANDLES[b_str] = os.add_dll_directory(b_str)
                     except Exception:
                         pass
         if extra_paths:
@@ -165,6 +168,7 @@ def run_install_cuda_libs() -> int:
             "https://pypi.tuna.tsinghua.edu.cn/simple",
         ],
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         text=True,
         encoding="utf-8",
         errors="replace",

@@ -71,7 +71,10 @@ fn dpapi_protect(plain: &str) -> Result<String, String> {
         "$p = ConvertTo-SecureString -String '{}' -AsPlainText -Force; ConvertFrom-SecureString $p",
         plain.replace('\'', "''")
     );
-    let out = Command::new("powershell")
+    let mut cmd = Command::new("powershell");
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let out = cmd
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .output()
         .map_err(|e| format!("调用 DPAPI 失败: {e}"))?;
@@ -86,7 +89,10 @@ fn dpapi_unprotect(cipher: &str) -> Result<String, String> {
         "$s = ConvertTo-SecureString '{}'; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))",
         cipher.replace('\'', "''")
     );
-    let out = Command::new("powershell")
+    let mut cmd = Command::new("powershell");
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let out = cmd
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .output()
         .map_err(|e| format!("调用 DPAPI 失败: {e}"))?;

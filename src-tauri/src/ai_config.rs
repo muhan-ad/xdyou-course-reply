@@ -248,6 +248,9 @@ async fn run_ai_chat(
 
     let url = format!("{base_url}/chat/completions");
     let effort = normalize_reasoning_effort(cfg.reasoning_effort.as_deref());
+    let ppt_detail = system_prompt.contains("PPT 对照详细讲解");
+    let official_deepseek = base_url == "https://api.deepseek.com" || base_url.starts_with("https://api.deepseek.com/");
+    let long_ppt_output = ppt_detail && official_deepseek;
     let mut body = serde_json::json!({
         "model": model,
         "temperature": 0.2,
@@ -258,6 +261,9 @@ async fn run_ai_chat(
             { "role": "user", "content": user_prompt }
         ]
     });
+    if long_ppt_output {
+        body["max_tokens"] = serde_json::json!(if effort == "off" { 32768 } else { 98304 });
+    }
     if effort == "low" {
         body["reasoning_effort"] = serde_json::json!("low");
     } else if effort == "off" {
@@ -269,7 +275,7 @@ async fn run_ai_chat(
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(12))
             .timeout_read(Duration::from_secs(180))
-            .timeout(Duration::from_secs(300))
+            .timeout(Duration::from_secs(if long_ppt_output { 1800 } else { 300 }))
             .build();
         let send_once = |payload: &serde_json::Value| -> Result<ureq::Response, ureq::Error> {
             let mut req = agent

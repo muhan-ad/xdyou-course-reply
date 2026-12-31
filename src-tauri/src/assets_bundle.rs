@@ -9,7 +9,8 @@ const STYLES_CSS: &str = concat!(
     include_str!("../assets/styles/02_ai_and_dropdown.css"),
     include_str!("../assets/styles/03_layout_redesign.css"),
     include_str!("../assets/styles/04_modals_toast_reasoning.css"),
-    include_str!("../assets/styles/05_history_ppt_tour.css")
+    include_str!("../assets/styles/05_history_ppt_tour.css"),
+    include_str!("../assets/styles/06_dark_mode.css")
 );
 const CONTENT_JS: &str = concat!(
     include_str!("../assets/home/01_state_markdown.js"),
@@ -21,7 +22,10 @@ const CONTENT_JS: &str = concat!(
     include_str!("../assets/home/07_ppt_hub.js"),
     include_str!("../assets/home/08_render_tour_init.js")
 );
-const PLAYER_CSS: &str = include_str!("../assets/player.css");
+const PLAYER_CSS: &str = concat!(
+    include_str!("../assets/player.css"),
+    include_str!("../assets/styles/06_dark_mode.css")
+);
 const PLAYER_JS: &str = concat!(
     include_str!("../assets/player/01_subtitles.js"),
     include_str!("../assets/player/02_ppt_panel.js"),

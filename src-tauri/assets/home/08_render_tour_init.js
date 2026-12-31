@@ -1,3 +1,651 @@
+  // 生成“第几周第几节”标签（按课次 id 或 fallback 文本匹配）
+  function xrhLessonTagOf(liveIds, courseName, fallbackText) {
+    const ids = new Set((liveIds || []).map(String));
+    let sessions = [];
+    if (ids.size) {
+      for (const c of state.courses || []) {
+        const hit = (c.sessions || []).filter((s) => ids.has(String(s.primaryId)));
+        if (hit.length) { sessions = hit; break; }
+      }
+      if (!sessions.length && courseName) {
+        const c = (state.courses || []).find((x) => x.courseName === courseName);
+        if (c) sessions = (c.sessions || []).filter((s) => ids.has(String(s.primaryId)));
+      }
+    }
+    sessions.sort((a, b) => (a.week - b.week) || (a.weekDay - b.weekDay));
+    let labels = [...new Set(sessions.map((s) => `第${s.week}周${s.sectionLabel || ''}`).filter(Boolean))];
+    if (!labels.length && fallbackText) {
+      const m = String(fallbackText).match(/第\s*\d+\s*周\s*第[0-9\-~、]+节?/g);
+      if (m) labels = [...new Set(m.map((x) => x.replace(/\s+/g, '')))];
+    }
+    if (!labels.length) return '';
+    if (labels.length <= 3) return labels.join('_');
+    return `${labels[0]}等${labels.length}节`;
+  }
+  function xrhAiLessonTag(mod, course) {
+    let tag = xrhLessonTagOf(mod?.selectedIds, course?.courseName, '');
+    if (!tag && mod?.resultMd && Array.isArray(mod.history)) {
+      const hit = mod.history.find((h) => h && h.content === mod.resultMd);
+      if (hit) tag = xrhLessonTagOf(hit.liveIds, hit.courseName || course?.courseName, hit.title || '');
+    }
+    if (!tag) {
+      const q = (mod?.queue || []).map((t) => t.label).filter(Boolean);
+      if (q.length) tag = [...new Set(q)].slice(0, 3).join('_');
+    }
+    return tag;
+  }
+
+  // ==================== PPT 图文对照展示 ====================
+  const xrhPptLazyTried = new Set();
+  let xrhPptExtractChain = Promise.resolve();
+  function xrhFmtPptSec(sec) {
+    const t = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s2 = t % 60;
+    const p = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${p(m)}:${p(s2)}` : `${p(m)}:${p(s2)}`;
+  }
+  const xrhPptFullCache = new Map();
+  async function xrhPptFullImage(slide) {
+    if (slide?.sharedImage && xrhShareImageOk(slide.thumb)) return slide.thumb;
+    if (!slide?.path) return null;
+    if (!xrhPptFullCache.has(slide.path)) {
+      if (xrhPptFullCache.size >= 8) xrhPptFullCache.delete(xrhPptFullCache.keys().next().value);
+      xrhPptFullCache.set(slide.path, Promise.resolve().then(() => getInvoke()?.('read_image_data_url', {path:slide.path})).then(v => typeof v === 'string' && v.startsWith('data:image/') ? v : null).catch(() => null));
+    }
+    return await xrhPptFullCache.get(slide.path);
+  }
+  function xrhOpenPptLightbox(slide) {
+    if (!slide?.thumb && !slide?.path) return;
+    document.querySelector('.xrh-ppt-lightbox')?.remove();
+    const lb = document.createElement('div');
+    lb.className = 'xrh-ppt-lightbox';
+    lb.innerHTML = '<div class="xrh-ppt-lightbox-toolbar"><span>正在读取原图…</span><button data-zoom="fit">适应窗口</button><button data-zoom="actual">原始尺寸</button><button data-zoom="out">−</button><button data-zoom="in">＋</button><button data-zoom="close">关闭 ×</button></div><div class="xrh-ppt-lightbox-stage"><img alt="PPT 原始截图"></div>';
+    const im = lb.querySelector('img'), label = lb.querySelector('span');
+    if (slide.thumb) im.src = slide.thumb;
+    let zoom = 1;
+    const fit = () => { zoom=1; im.style.width='100%'; im.style.height='100%'; };
+    fit();
+    const close = () => { lb.remove(); document.removeEventListener('keydown', onEsc); };
+    const onEsc = (ev) => { if (ev.key === 'Escape') close(); };
+    lb.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+      const action=b.dataset.zoom;
+      if(action==='close') close(); else if(action==='fit') fit();
+      else if(action==='actual') { im.style.width=im.naturalWidth+'px'; im.style.height='auto'; }
+      else { zoom=Math.max(.5, Math.min(4, zoom+(action==='in'?.25:-.25))); im.style.width=(zoom*100)+'%'; im.style.height='auto'; }
+    }));
+    lb.addEventListener('click', e => { if(e.target===lb) close(); });
+    document.addEventListener('keydown', onEsc);
+    document.body.appendChild(lb);
+    xrhPptFullImage(slide).then(src=>{if(!lb.isConnected)return;if(src){im.src=src;label.textContent='PPT 原始截图';}else label.textContent='原图不可用 · 当前为缩略图';});
+  }
+  // ==================== 可拖动 / 缩放 / 移动的悬浮窗 ====================
+  const xrhFloatGeoKey = 'xrh_float_geo_v2';
+  let xrhFloatLayerEl = null;
+  function xrhFloatLayer() {
+    if (!xrhFloatLayerEl || !xrhFloatLayerEl.isConnected) {
+      xrhFloatLayerEl = document.createElement('div');
+      xrhFloatLayerEl.id = 'xrh-float-layer';
+      xrhFloatLayerEl.style.setProperty('display', 'block', 'important');
+      document.body.appendChild(xrhFloatLayerEl);
+    }
+    return xrhFloatLayerEl;
+  }
+  function xrhReadFloatGeos() {
+    try { return JSON.parse(localStorage.getItem(xrhFloatGeoKey) || '{}') || {}; } catch { return {}; }
+  }
+  function xrhSaveFloatGeo(id, geo) {
+    try {
+      const all = xrhReadFloatGeos();
+      all[id] = geo;
+      localStorage.setItem(xrhFloatGeoKey, JSON.stringify(all));
+    } catch {}
+  }
+  const xrhPptSlotGeoKey = 'xrh_float_ppt_slots_v1';
+  function xrhReadPptSlotGeos() {
+    try {
+      const list = JSON.parse(localStorage.getItem(xrhPptSlotGeoKey) || '[]');
+      return Array.isArray(list) ? list.slice(0, 3) : [];
+    } catch { return []; }
+  }
+  function xrhSavePptSlotGeo(slot, geo) {
+    try {
+      const list = xrhReadPptSlotGeos();
+      list[slot] = { left: geo.left, top: geo.top, width: geo.width };
+      localStorage.setItem(xrhPptSlotGeoKey, JSON.stringify(list));
+    } catch {}
+  }
+  function xrhMakeFloatWindow(win, opts) {
+    const { id, width = 420, minW = 160, maxW = 1700, defaultLeft, defaultTop, savedGeo, onGeo } = opts || {};
+    const vw = () => window.innerWidth || 1200;
+    const vh = () => window.innerHeight || 800;
+    const geos = xrhReadFloatGeos();
+    const geo = savedGeo || geos[id] || {};
+    let curW = Math.max(minW, Math.min(maxW, Number(geo.width) || width));
+    let left = Number.isFinite(geo.left) ? geo.left : (defaultLeft != null ? defaultLeft : vw() - curW - 24);
+    let top = Number.isFinite(geo.top) ? geo.top : (defaultTop != null ? defaultTop : 90);
+    left = Math.max(-curW * 0.6, Math.min(vw() - 70, left));
+    top = Math.max(36, Math.min(vh() - 50, top));
+    win.style.position = 'fixed';
+    win.style.zIndex = '2147483200';
+    win.style.width = curW + 'px';
+    win.style.left = left + 'px';
+    win.style.top = top + 'px';
+    const persist = () => {
+      const g = { left, top, width: curW };
+      xrhSaveFloatGeo(id, g);
+      try { onGeo?.(g); } catch {}
+    };
+    const header = win.querySelector('.xrh-float-head');
+    const startDrag = (e) => {
+      if (e.button !== 0) return;
+      const sx = e.clientX, sy = e.clientY, ox = left, oy = top;
+      let moved = false;
+      const onMove = (ev) => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (!moved && Math.abs(dx) + Math.abs(dy) > 4) {
+          moved = true;
+          win.style.userSelect = 'none';
+        }
+        if (!moved) return;
+        left = Math.max(-curW * 0.6, Math.min(vw() - 48, ox + dx));
+        top = Math.max(0, Math.min(vh() - 32, oy + dy));
+        win.style.left = left + 'px';
+        win.style.top = top + 'px';
+      };
+      const onUp = () => {
+        document.removeEventListener('pointermove', onMove, true);
+        document.removeEventListener('pointerup', onUp, true);
+        win.style.userSelect = '';
+        persist();
+        if (moved) {
+          win.dataset.dragged = '1';
+          setTimeout(() => { try { delete win.dataset.dragged; } catch {} }, 60);
+        }
+      };
+      document.addEventListener('pointermove', onMove, true);
+      document.addEventListener('pointerup', onUp, true);
+    };
+    header?.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, select, input, a')) return;
+      e.preventDefault();
+      startDrag(e);
+    });
+    const setWidth = (w) => {
+      curW = Math.max(minW, Math.min(maxW, Math.round(w)));
+      left = Math.max(-curW * 0.6, Math.min(vw() - 48, left));
+      win.style.width = curW + 'px';
+      win.style.left = left + 'px';
+      persist();
+    };
+    const zoomStep = (factor) => setWidth(curW * factor);
+    win.addEventListener('wheel', (e) => {
+      if (e.target.closest('select, input')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      zoomStep(e.deltaY < 0 ? 1.08 : 1 / 1.08);
+    }, { passive: false });
+    const startResize = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const sx = e.clientX, sy = e.clientY;
+      const rect = win.getBoundingClientRect();
+      const sw = rect.width || curW, sh = Math.max(1, rect.height || 1);
+      const aspect = sw / sh;
+      const onMove = (ev) => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        const cx = dx, cy = dy * aspect;
+        const delta = Math.abs(cx) >= Math.abs(cy) ? cx : cy;
+        setWidth(sw + delta);
+      };
+      const onUp = () => {
+        document.removeEventListener('pointermove', onMove, true);
+        document.removeEventListener('pointerup', onUp, true);
+      };
+      document.addEventListener('pointermove', onMove, true);
+      document.addEventListener('pointerup', onUp, true);
+    };
+    // 视频/图片区域也可以按住拖动（避开视频底部控制条；右下角 34px 用于调大小）
+    const mediaBody = win.querySelector('.xrh-float-body');
+    mediaBody?.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, select, input, a, .xrh-float-resize')) return;
+      const bodyRect = mediaBody.getBoundingClientRect();
+      if (e.clientX > bodyRect.right - 34 && e.clientY > bodyRect.bottom - 34) {
+        startResize(e);
+        return;
+      }
+      if (e.target.tagName === 'VIDEO') {
+        const r = e.target.getBoundingClientRect();
+        if (e.clientY > r.bottom - 56) return;
+      }
+      startDrag(e);
+    });
+    win.addEventListener('click', (e) => {
+      if (win.dataset.dragged === '1') { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    const handle = win.querySelector('.xrh-float-resize');
+    handle?.addEventListener('pointerdown', startResize);
+    return { win, getWidth: () => curW, setWidth, zoomStep, getGeo: () => ({ left, top, width: curW }), persist, close: () => { persist(); try { win.remove(); } catch {} } };
+  }
+  let xrhPptPinScope = '';
+  const xrhPptPins = new Map();
+  const xrhPptFloatEls = new Map();
+  function xrhCloseAllPptFloats() {
+    for (const [, entry] of xrhPptFloatEls) { try { entry.close(); } catch {} }
+    xrhPptFloatEls.clear();
+  }
+  function xrhAttachPptDock(box, figures) {
+    if (!figures.length && !xrhPptPins.size && !box.querySelector('.xrh-ts-jump')) return;
+    const grid = document.createElement('div'), dock = document.createElement('aside');
+    grid.className = 'xrh-ppt-reading-grid'; dock.className = 'xrh-ppt-dock';
+    dock.innerHTML = '<div class="xrh-ppt-dock-body"><div class="xrh-ppt-pin-section"><div class="xrh-ppt-dock-head"><strong></strong><button type="button" data-clear-pins>全部取消</button></div><div class="xrh-ppt-pin-grid"></div></div><div class="xrh-ppt-replay-slot"></div></div>';
+    const bar = document.createElement('div');
+    bar.className = 'xrh-replay-mode';
+    bar.innerHTML = '<label><input type="checkbox"> 点击时间戳时弹出老师讲解悬浮窗</label>';
+    const mode = bar.querySelector('input'), slot = dock.querySelector('.xrh-ppt-replay-slot'), pinSection = dock.querySelector('.xrh-ppt-pin-section');
+    const hv = state.activeTab === 'ai_history_view' ? state.histViewer : null;
+    const mod = state.activeTab === 'ai_summary' ? state.aiSummary : state.aiExtract;
+    const md = hv ? hv.content : mod.resultMd;
+    if (String(md || '').split('\n').some(l => (l.match(xrhCitationPattern()) || []).length >= 3)) {
+      const repair = document.createElement('button');
+      repair.type = 'button'; repair.className = 'xrh-ts-repair'; repair.textContent = '按原字幕校准聚集的出处';
+      repair.onclick = async () => {
+        repair.disabled = true; repair.textContent = '正在读取原字幕…';
+        try {
+          const result = await xrhRealignCitations(md, hv?.courseName || state.courses.find(c => c.key === mod.courseKey)?.courseName);
+          if (!repair.isConnected) return;
+          if (result.count) {
+            if (hv) hv.content = result.text; else mod.resultMd = result.text;
+            render(); showToast(`已校准 ${result.count} 处回放；不确定的出处维持原位`);
+          } else showToast('没有找到足够可靠的对应字幕，原出处未改动', 'info');
+        } catch { showToast('无法读取原字幕，原出处未改动', 'error'); }
+        finally { repair.disabled = false; repair.textContent = '按原字幕校准聚集的出处'; }
+      };
+      bar.prepend(repair);
+    }
+
+    mode.onchange = () => { xrhReplayMode = mode.checked; if (!mode.checked) xrhClosePinnedReplay(); refresh(); };
+    box.before(grid); grid.append(bar, dock, box);
+    const title = dock.querySelector('strong'), list = dock.querySelector('.xrh-ppt-pin-grid');
+    const refresh = () => {
+      const count = xrhPptPins.size;
+      dock.hidden = !count;
+      pinSection.hidden = !count; slot.hidden = true;
+      mode.checked = xrhReplayMode;
+      dock.classList.remove('has-replay');
+      title.textContent = count ? `已固定 ${count} / 3 张 PPT（悬浮窗可拖动 · 滚轮缩放）` : '';
+      list.style.display = 'none';
+      // 让固定的 PPT 以可拖动、可缩放、可任意移动的悬浮窗显示
+      for (const [key, entry] of [...xrhPptFloatEls.entries()]) {
+        if (!xrhPptPins.has(key)) { try { entry.close(); } catch {} xrhPptFloatEls.delete(key); }
+      }
+      let fi = 0;
+      for (const [key, slide] of xrhPptPins) {
+        if (xrhPptFloatEls.has(key)) {
+          const t = xrhPptFloatEls.get(key).win.querySelector('.xrh-float-title');
+          if (t) t.textContent = '固定 PPT · ' + (slide.timeLabel || xrhFmtPptSec(slide.startSec));
+          fi++;
+          continue;
+        }
+        const win = document.createElement('div');
+        win.className = 'xrh-float-win xrh-ppt-float';
+        win.innerHTML = '<div class="xrh-float-head"><span class="xrh-float-title"></span><div class="xrh-float-actions"><button type="button" data-zout title="缩小">−</button><button type="button" data-zin title="放大">＋</button><button type="button" data-fit title="重置大小">1:1</button><button type="button" data-close title="取消固定">×</button></div></div><div class="xrh-float-body"><img alt="固定的 PPT" draggable="false" /><div class="xrh-float-resize" title="拖动调整大小"></div></div>';
+        win.querySelector('.xrh-float-title').textContent = '固定 PPT · ' + (slide.timeLabel || xrhFmtPptSec(slide.startSec));
+        const image = win.querySelector('img');
+        if (slide.thumb) image.src = slide.thumb;
+        xrhPptFullImage(slide).then(src => { if (src && image.isConnected) image.src = src; });
+        image.addEventListener('click', () => xrhOpenPptLightbox(slide));
+        xrhFloatLayer().appendChild(win);
+        const usedSlots = new Set([...xrhPptFloatEls.values()].map((e) => e.slot));
+        let slot = 0;
+        while (usedSlots.has(slot) && slot < 2) slot++;
+        const slotGeos = xrhReadPptSlotGeos();
+        const fh = xrhMakeFloatWindow(win, {
+          id: 'ppt:' + key,
+          width: 420,
+          minW: 160,
+          maxW: 1700,
+          defaultLeft: 24 + fi * 30,
+          defaultTop: 96 + fi * 36,
+          savedGeo: slotGeos[slot] || null,
+          onGeo: (g) => xrhSavePptSlotGeo(slot, g),
+        });
+        fh.slot = slot;
+        win.querySelector('[data-zout]').onclick = () => fh.zoomStep(1 / 1.15);
+        win.querySelector('[data-zin]').onclick = () => fh.zoomStep(1.15);
+        win.querySelector('[data-fit]').onclick = () => fh.setWidth(420);
+        win.querySelector('[data-close]').onclick = () => { xrhPptPins.delete(key); refresh(); };
+        xrhPptFloatEls.set(key, fh);
+        fi++;
+      }
+      figures.forEach(fig => {
+        const active = xrhPptPins.has(fig._xrhPpt.key), button = fig.querySelector('button');
+        button.textContent = active ? '取消固定' : '固定此页';
+        button.setAttribute('aria-pressed', String(active));
+      });
+    };
+    dock.querySelector('[data-clear-pins]').onclick = () => { xrhPptPins.clear(); refresh(); };
+    figures.forEach(fig => {
+      const {key, slide} = fig._xrhPpt;
+      fig.querySelector('button').onclick = () => {
+        if (xrhPptPins.has(key)) xrhPptPins.delete(key);
+        else if (xrhPptPins.size >= 3) { showToast('最多固定 3 张 PPT，请先取消一张', 'info'); return; }
+        else xrhPptPins.set(key, slide);
+        refresh();
+      };
+    });
+    xrhReplayRefresh = refresh;
+    refresh();
+  }
+  function xrhCitationPattern() { return /\[第\s*(\d+)\s*周\s*第?\s*(\d+(?:[-~]\d+)?)\s*节\s+(\d{1,2}:\d{2}(?::\d{2})?)\]/g; }
+  async function xrhRealignCitations(md, courseName) {
+    const lines = String(md).split('\n'), lookup = buildLiveLookupForCourse(state.courses.find(c => c.courseName === courseName), courseName), cache = new Map();
+    let count = 0, boundary = 0;
+    const words = l => makeBigrams(normalizeForMatch(l.replace(xrhCitationPattern(), '')));
+    for (let i = 0; i < lines.length; i++) {
+      if (/^#{1,4}\s/.test(lines[i])) boundary = i + 1;
+      const matches = [...lines[i].matchAll(xrhCitationPattern())];
+      if (matches.length < 3) { if (matches.length) boundary = i + 1; continue; }
+      if (lines[i].slice(matches[0].index).replace(xrhCitationPattern(), '').trim()) { boundary = i + 1; continue; }
+      const options = [];
+      for (let k = Math.max(boundary, i - 65); k <= i; k++) {
+        if (!/^[\s>*-]*(?:[^$\\#]|$)/.test(lines[k])) continue;
+        const grams = words(lines[k]); if (grams.size >= 8) options.push({k, grams});
+      }
+      const stay = [];
+      const seen = new Set();
+      for (const m of matches) {
+        if (seen.has(m[0])) continue; seen.add(m[0]);
+        const id = lookup.get(m[1] + '_' + m[2].split(/[-~]/)[0]);
+        if (!id) { stay.push(m[0]); continue; }
+        if (!cache.has(id)) {
+          const r = await sendRuntimeMessage({type:'XRH_FETCH_SUBTITLE_FOR_LIVE',liveId:id}).catch(() => null);
+          cache.set(id, r?.vtt ? parseVtt(r.vtt) : []);
+        }
+        const sec = parseTimeToSeconds(m[3]);
+        const cue = makeBigrams(normalizeForMatch(cache.get(id).filter(c => Math.abs(cueTimeToSeconds(c.time) - sec) <= 12).map(c => c.text).join('')));
+        const ranked = options.map(o => {
+          let n = 0; for (const g of cue) if (o.grams.has(g)) n++;
+          return {k:o.k,n,score:n/Math.max(1,Math.min(cue.size,o.grams.size))};
+        }).sort((a,b) => b.n-a.n || b.score-a.score);
+        const best = ranked[0];
+        if (best && best.k < i && best.n >= 6 && best.score >= .18 && best.n >= (ranked[1]?.n || 0) + 3) {
+          lines[best.k] += ' ' + m[0]; count++;
+        } else stay.push(m[0]);
+      }
+      lines[i] = lines[i].slice(0,matches[0].index).trimEnd() + (stay.length ? ' ' + stay.join(' ') : '');
+      boundary = i + 1;
+    }
+    return {text:lines.join('\n'),count};
+  }
+  // 老师讲解：点击时间戳默认弹出可拖动/缩放的悬浮视频窗，点「完整回放」才跳转
+  let xrhReplayMode = true, xrhReplayPanel = null, xrhReplayRefresh = () => {};
+  let xrhTeacherFloat = null;
+  function xrhClosePinnedReplay() {
+    if (xrhTeacherFloat) {
+      const { win, video, handle } = xrhTeacherFloat;
+      try { handle?.persist?.(); } catch {}
+      try { video.pause(); video.removeAttribute('src'); video.load(); } catch {}
+      try { win.remove(); } catch {}
+      xrhTeacherFloat = null;
+    }
+    xrhReplayPanel = null;
+  }
+  function xrhStartPinnedReplay(liveId, sec, label) {
+    const cleanLabel = String(label || '').replace(/^▶\s*/, '').trim();
+    if (xrhTeacherFloat) {
+      const tf = xrhTeacherFloat;
+      tf.title.textContent = '老师讲解 · ' + cleanLabel;
+      if (tf.liveId === String(liveId)) {
+        try {
+          const v = tf.video;
+          v.dataset.targetSec = String(sec);
+          if (Number.isFinite(v.duration) && v.duration > 0) v.currentTime = Math.min(sec, Math.max(0, v.duration - 0.1));
+          tf.status.hidden = true;
+          v.play().catch(() => {});
+        } catch {}
+        return;
+      }
+      tf.liveId = String(liveId);
+      tf.loadUrls(String(liveId), sec);
+      return;
+    }
+    const win = document.createElement('div');
+    win.className = 'xrh-float-win xrh-teacher-float';
+    win.innerHTML = '<div class="xrh-float-head"><span class="xrh-float-title"></span><div class="xrh-float-actions"><select aria-label="选择机位"></select><button type="button" data-full title="打开完整回放页">完整回放</button><button type="button" data-close title="关闭">×</button></div></div><div class="xrh-float-body"><video controls playsinline preload="metadata"></video><div class="xrh-float-resize" title="拖动调整大小"></div></div><span class="xrh-float-status">正在加载课堂回放…</span>';
+    const titleEl = win.querySelector('.xrh-float-title'), select = win.querySelector('select'), video = win.querySelector('video'), status = win.querySelector('.xrh-float-status');
+    titleEl.textContent = '老师讲解 · ' + cleanLabel;
+    xrhFloatLayer().appendChild(win);
+    const handle = xrhMakeFloatWindow(win, {
+      id: 'teacher',
+      width: 480,
+      minW: 220,
+      maxW: 1700,
+      defaultLeft: Math.max(20, (window.innerWidth || 1200) - 520),
+      defaultTop: Math.max(80, (window.innerHeight || 800) - 400),
+    });
+    const tf = { win, title: titleEl, select, video, status, liveId: String(liveId), handle };
+    const showStatus = (msg) => { status.textContent = msg; status.hidden = !msg; };
+    tf.loadUrls = async (lid, targetSec) => {
+      showStatus('正在加载课堂回放…');
+      try {
+        const resp = await getInvoke()?.('fetch_mp4_urls', { liveId: lid, workDetailId: null });
+        if (xrhTeacherFloat !== tf) return;
+        const urls = Array.isArray(resp?.urls) ? resp.urls.filter(u => /^https?:\/\//i.test(u)).slice(0, 2) : [];
+        if (!urls.length) throw new Error(resp?.error || '无视频流');
+        select.replaceChildren();
+        urls.forEach((u, i) => { const opt = document.createElement('option'); opt.value = String(i); opt.textContent = i === 0 ? '机位 1（教师）' : '机位 ' + (i + 1); select.add(opt); });
+        const defIdx = urls.length > 1 ? 1 : 0;
+        select.value = String(defIdx);
+        select.onchange = () => { video.dataset.targetSec = String(video.currentTime || targetSec || 0); video.src = urls[Number(select.value)]; };
+        video.dataset.targetSec = String(targetSec || 0);
+        video.src = urls[defIdx];
+      } catch (err) {
+        if (xrhTeacherFloat === tf) showStatus('获取回放失败：' + (err?.message || err) + '（可点「完整回放」）');
+      }
+    };
+    video.addEventListener('loadedmetadata', () => {
+      const t = Number(video.dataset.targetSec) || 0;
+      try { video.currentTime = Number.isFinite(video.duration) && video.duration > 0 ? Math.min(t, Math.max(0, video.duration - 0.1)) : t; } catch {}
+      status.hidden = true;
+      video.play().catch(() => {});
+    });
+    video.addEventListener('error', () => showStatus('此机位暂时无法内嵌播放，可换机位或点「完整回放」。'));
+    win.querySelector('[data-full]').onclick = () => xrhOpenReplayAt(String(liveId), Math.floor(video.currentTime || sec));
+    win.querySelector('[data-close]').onclick = () => { xrhClosePinnedReplay(); xrhReplayRefresh(); };
+    xrhTeacherFloat = tf;
+    xrhReplayPanel = null;
+    xrhReplayRefresh();
+    tf.loadUrls(String(liveId), sec);
+  }
+  async function xrhLazyLoadPptManifest(courseName, liveId) {
+    const invoke = getInvoke();
+    if (!invoke) return false;
+    const resolved = xrhResolveLessonByLive(liveId);
+    const primaryId = String(liveId);
+    const cn = courseName || resolved?.course?.courseName || '';
+    const cacheInto = (slides, mp) => {
+      if (!slides.length) return false;
+      xrhAiPptCache[liveId] = slides;
+      if (mp) {
+        xrhAiPptManifestByLive[liveId] = mp;
+      }
+      return true;
+    };
+    let map = {};
+    try { map = JSON.parse(localStorage.getItem('xrh_ai_ppt_map') || '{}') || {}; } catch {}
+    let manifestPath = map[xrhPptMapKey(cn, primaryId)] || map[xrhPptMapKey('', primaryId)] || '';
+    if (!manifestPath) {
+      for (const k of Object.keys(map)) {
+        if (k.endsWith('||' + primaryId)) { manifestPath = map[k]; break; }
+      }
+    }
+    const shared = await xrhFindReusablePpt(cn,liveId,1,false);
+    if (shared && cacheInto(shared.slides,shared.row.manifestPath)) return true;
+    if (manifestPath) {
+      try {
+        const data = await invoke('load_ppt_manifest', { manifestPath });
+        if (cacheInto(xrhNormalizePptSlides(data?.slides), manifestPath)) return true;
+      } catch {}
+    }
+    try {
+      const hist = await invoke('load_ppt_history', { accountKey: state.accountKey });
+      if (Array.isArray(hist)) {
+        for (const lid of [String(liveId)]) {
+          const hit = hist.find((h) => String(h.liveId) === lid && (!h.courseName || !cn || h.courseName === cn))
+            || hist.find((h) => String(h.liveId) === lid);
+          if (hit?.manifestPath) {
+            const data = await invoke('load_ppt_manifest', { manifestPath: hit.manifestPath });
+            if (cacheInto(xrhNormalizePptSlides(data?.slides), hit.manifestPath)) return true;
+          }
+        }
+      }
+    } catch {}
+    if (state.activeTab === 'ai_history_view' && xrhNotePptEnabled(state.histViewer) && !(window.__xrhPptAutoTried ||= new Set()).has(liveId)) {
+      window.__xrhPptAutoTried.add(liveId);
+      const cObj = resolved?.course || state.courses.find((c) => c.courseName === cn);
+      if (cObj) {
+        const session = resolved?.session;
+        const period = (session?.periods || []).find((x) => String(x.id) === String(liveId));
+        const tag = session ? `第${session.week}周 第${period?.jie || '?'}节` : '该节';
+        const job = xrhPptExtractChain.then(async () => {
+          showToast(`正在补提取${tag}的 PPT 截图（约 20–60 秒）…`);
+          const slides = await xrhGetSlidesForLesson(cObj, { primaryId: liveId, week: session?.week || 0, sectionLabel: ` 第${period?.jie || '?'}节` }, {}, 0, 1);
+          if (slides?.length) { cacheInto(slides, xrhPptLoadMap()[xrhPptMapKey(cn, liveId)] || ''); showToast(`已补齐${tag}的 PPT 截图`, 'success'); return true; }
+          return false;
+        }).catch(() => false);
+        xrhPptExtractChain = job;
+        if (await job) return true;
+      }
+    }
+    return false;
+  }
+  function xrhDecoratePptSlides() {
+    const tab = state.activeTab;
+    if (tab !== 'ai_extract' && tab !== 'ai_summary' && tab !== 'ai_history_view') { xrhClosePinnedReplay(); xrhCloseAllPptFloats(); return; }
+    const activeKind = tab === 'ai_summary' ? 'summary' : tab === 'ai_history_view' ? (state.histViewer?.kind === 'summary' ? 'summary' : 'extract') : 'extract';
+    const mod = activeKind === 'summary' ? state.aiSummary : state.aiExtract;
+    if (mod?.running && tab !== 'ai_history_view' && !(mod.queue || []).some(t => t.isFocused && t.status === 'done')) return;
+    const scope = [state.accountKey, tab, state.histViewer?.id || mod?.activeHistoryId || mod?.courseKey, tab === 'ai_history_view' ? state.histViewer?.content : mod?.resultMd].join('\u0000');
+    if (scope !== xrhPptPinScope) { xrhPptPinScope = scope; xrhPptPins.clear(); xrhCloseAllPptFloats(); xrhClosePinnedReplay(); }
+    const allowPpt=tab==='ai_history_view'?xrhNotePptEnabled(state.histViewer):activeKind==='extract'&&xrhResultPptEnabled(mod);
+    if(!allowPpt){xrhPptPins.clear();xrhCloseAllPptFloats();return;}
+    const course = (tab === 'ai_history_view' ? state.courses.find(c => c.courseName === state.histViewer?.courseName) : state.courses.find(c => c.key === mod?.courseKey))
+      || (tab !== 'ai_history_view' ? state.courses.find((c) => c.courseName === (mod?.history?.find((h) => h.content === mod?.resultMd)?.courseName || '')) : null);
+    const courseName = course?.courseName || (tab === 'ai_history_view' ? state.histViewer?.courseName : mod.runningCourseName) || '';
+    const boxes = root.querySelectorAll('.xrh-ai-result');
+    boxes.forEach((box) => {
+      const used = new Set();
+      const figures=[], sectionLast = new Map();
+      const headings=[...box.querySelectorAll('h1,h2,h3,h4')];
+      const findSection=(el)=>{let best=null;for(const h of headings){if(h===el)break;if(h.compareDocumentPosition(el)&4)best=h;else break;}return best;};
+      box.querySelectorAll('.xrh-ts-jump').forEach((btn) => {
+        const liveId = String(btn.dataset.jumpLive || '');
+        const sec = Number(btn.dataset.jumpSec) || 0;
+        if (!liveId) return;
+        const shared = tab === 'ai_history_view' && state.histViewer?.shareData?.slides?.length ? state.histViewer.shareData : null;
+        const slides = shared ? shared.slides.filter(s => s.liveId === liveId) : xrhValidPptSlides(liveId);
+        if (!slides || !slides.length) {
+          if (shared) return;
+          if (!xrhPptLazyTried.has(liveId)) {
+            xrhPptLazyTried.add(liveId);
+            xrhLazyLoadPptManifest(courseName, liveId).then((ok) => { if (ok) { try { render(); } catch {} } else xrhPptLazyTried.delete(liveId); }).catch(() => xrhPptLazyTried.delete(liveId));
+          }
+          return;
+        }
+        let hit = slides.find((s) => sec >= s.startSec && sec <= s.endSec);
+        if (!hit) {
+          const prev = slides.filter((s) => s.startSec <= sec);
+          hit = prev.length ? prev[prev.length - 1] : slides[0];
+        }
+        if (!hit || !hit.thumb) return;
+        const head = findSection(btn);
+        const secId = head ? 'h' + headings.indexOf(head) : 'root';
+        const key = liveId + ':' + hit.id + ':' + secId;
+        if (used.has(key)) return;
+        used.add(key);
+        const fig = document.createElement('figure');
+        fig.className = 'xrh-ai-ppt-fig';
+        const img = document.createElement('img');
+        img.alt = 'PPT 截图';
+        img.loading = 'lazy';
+        img.addEventListener('click', () => xrhOpenPptLightbox(hit));
+        img.addEventListener('load', () => xrhPptFullImage(hit).then(src=>{if(src && img.isConnected && img.src !== src)img.src=src;}),{once:true});
+        img.src = hit.thumb;
+        const cap = document.createElement('figcaption');
+        const capL = document.createElement('span');
+        capL.textContent = `PPT 图文对照 · ${hit.timeLabel || xrhFmtPptSec(hit.startSec)}`;
+        const capR = document.createElement('button');
+        capR.type='button'; capR.textContent = '固定此页';
+        cap.appendChild(capL);
+        cap.appendChild(capR);
+        fig.appendChild(img);
+        fig.appendChild(cap);
+        fig._xrhPpt = {slide:hit,key}; figures.push(fig);
+        const anchor=head?(sectionLast.get(head)||head):box.firstChild;
+        if(head){anchor.insertAdjacentElement('afterend',fig);sectionLast.set(head,fig);}else box.insertBefore(fig,anchor);
+      });
+      xrhAttachPptDock(box,figures);
+    });
+  }
+
+  function xrhResolveLessonByLive(liveId) {
+    for (const c of state.courses || []) {
+      for (const s of c.sessions || []) {
+        if (String(s.primaryId) === String(liveId) || (s.periods || []).some((p) => String(p.id) === String(liveId))) {
+          return { course: c, session: s, primaryId: String(s.primaryId) };
+        }
+      }
+    }
+    return null;
+  }
+  async function xrhEnrichMdWithPpt(mdText, course, courseName, allowPpt=false) {
+    const text = String(mdText || '');
+    if (!text || !allowPpt) return text;
+    const lookup = course ? buildLiveLookupForCourse(course) : new Map();
+    const re = /第\s*(\d+)\s*周\s*第?\s*(\d+(?:[-~]\d+)?)\s*节\s+(\d{1,2}:\d{2}(?::\d{2})?)/g;
+    const occ = [];
+    let m;
+    while ((m = re.exec(text))) {
+      const wk = m[1], jieRaw = m[2], ts = m[3];
+      const jieKey = `${wk}_${String(jieRaw).split(/[-~]/)[0]}`;
+      const liveId = (lookup && (lookup.get(jieKey) || lookup.get(wk))) || '';
+      occ.push({ index: m.index, lineEnd: text.indexOf('\n', m.index), liveId, sec: parseTimeToSeconds(ts), ts });
+    }
+    if (!occ.length) return text;
+    const liveIds = [...new Set(occ.map((o) => o.liveId).filter(Boolean))];
+    for (const lid of liveIds) {
+      if (!xrhAiPptCache[lid]) await xrhLazyLoadPptManifest(courseName || course?.courseName || '', lid);
+    }
+    const used = new Set();
+    const inserts = [];
+    for (const o of occ) {
+      const slides = xrhValidPptSlides(o.liveId);
+      if (!slides || !slides.length) continue;
+      let hit = slides.find((s) => o.sec >= s.startSec && o.sec <= s.endSec);
+      if (!hit) {
+        const prev = slides.filter((s) => s.startSec <= o.sec);
+        hit = prev.length ? prev[prev.length - 1] : slides[0];
+      }
+      if (!hit || !hit.path) continue;
+      const key = o.liveId + ':' + hit.id;
+      if (used.has(key)) continue;
+      used.add(key);
+      const url = 'file:///' + hit.path.replace(/\\/g, '/').replace(/ /g, '%20');
+      inserts.push({ lineEnd: o.lineEnd, imgMd: `![PPT 图文对照 · ${hit.timeLabel || o.ts}](${url})` });
+    }
+    if (!inserts.length) return text;
+    inserts.sort((a, b) => b.lineEnd - a.lineEnd);
+    let out = text;
+    for (const ins of inserts) {
+      const pos = ins.lineEnd < 0 ? out.length : ins.lineEnd + 1;
+      out = out.slice(0, pos) + '\n' + ins.imgMd + '\n' + out.slice(pos);
+    }
+    return out;
+  }
+
   function render() {
     const prevTab = render._lastTab;
     const curGridKey = state.activeTab === 'ai_extract'
@@ -36,7 +684,7 @@
       mainContent = renderCourseGrid();
     }
 
-    const aiScrollOn = state.activeTab === 'ai_extract' || state.activeTab === 'ai_summary';
+    const aiScrollOn = state.activeTab === 'ai_extract' || state.activeTab === 'ai_summary' || state.activeTab === 'ai_history_view';
     document.documentElement.classList.toggle('xrh-ai-scroll-on', aiScrollOn);
     document.body.classList.toggle('xrh-ai-scroll-on', aiScrollOn);
 
@@ -55,8 +703,13 @@
           <main class="xrh-main${state.mainFadeAnim ? ' xrh-main-fade' : ''}">${mainContent}</main>
         </div>
       </div>`;
+    // Filtered ancestors create their own stacking context; keep the preview
+    // outside the filtered app layout so it is themed exactly once.
+    const pptPreview = root.querySelector('#xrh-ph-pv-backdrop');
+    if (pptPreview) root.appendChild(pptPreview);
 
     bindEvents();
+    try { xrhDecoratePptSlides(); } catch {}
 
     render._lastTab = state.activeTab;
     render._lastGridKey = curGridKey;
@@ -146,36 +799,6 @@
     const before = state.courses.length;
     state.courses = state.courses.filter((c) => c.key !== DEMO_COURSE_KEY);
     return state.courses.length !== before;
-  }
-
-  function showTourAuthorNoteModal() {
-    document.getElementById('xrh-tour-author-modal')?.remove();
-    const wrap = document.createElement('div');
-    wrap.id = 'xrh-tour-author-modal';
-    wrap.className = 'xrh-alert-backdrop';
-    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483650;background:rgba(9,9,11,0.52);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:24px;';
-    wrap.innerHTML = `
-      <div class="xrh-alert-dialog" role="dialog" aria-modal="true" style="width:540px;max-width:92vw;background:#ffffff;border:1px solid #e4e4e7;border-radius:16px;padding:28px 30px 24px;box-shadow:0 28px 70px rgba(9,9,11,0.28),0 6px 18px rgba(9,9,11,0.10);color:#09090b;">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
-          <div style="width:36px;height:36px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#2563eb;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0;">慕</div>
-          <div>
-            <div style="font-size:18px;font-weight:700;color:#09090b;letter-spacing:-0.02em;line-height:1.2;">慕寒说：</div>
-            <div style="font-size:12px;color:#71717a;margin-top:2px;">来自开发者的一点使用建议</div>
-          </div>
-        </div>
-        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;font-size:14px;line-height:1.78;color:#18181b;display:flex;flex-direction:column;gap:10px;">
-          <p style="margin:0;">应用基于西电智课平台搭建，最核心最实用的功能就是根据字幕自动总结课程内容，以及PPT提取。</p>
-          <p style="margin:0;">应用还提供了多账号登录的功能，也就是说你可以借学长学姐的账号，提前分析一下课程重点、考点，或者你觉得哪个老师水平比较高上课划重点比较多，也可以借一下同学的账号，当然课程要求这种视具体老师而定。</p>
-        </div>
-        <div style="display:flex;justify-content:flex-end;margin-top:18px;">
-          <button type="button" id="xrh-tour-author-ok" class="xrh-btn xrh-btn-primary" style="min-width:110px;">我知道了</button>
-        </div>
-      </div>
-    `;
-    const close = () => wrap.remove();
-    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
-    wrap.querySelector('#xrh-tour-author-ok')?.addEventListener('click', close);
-    document.body.appendChild(wrap);
   }
 
   function getTourSteps() {
@@ -296,7 +919,6 @@
     pop.querySelector('#xrh-tour-next')?.addEventListener('click', () => {
       if (isLast) {
         endOnboardingTour(true);
-        showTourAuthorNoteModal();
       } else {
         tourStepIdx++;
         positionTourStep();
@@ -406,6 +1028,31 @@
       scanAllSubtitles(false);
     }
   });
+
+  function xrhOpenHistoryNote(kind, item, returnTab = '') {
+    state.histViewer = {...item, kind, returnTab, liveIds: (item.liveIds || []).map(String)};
+    state.activeTab = 'ai_history_view';
+    render();
+  }
+  function xrhJumpFromNote(tab) {
+    const hv = state.histViewer;
+    if (!hv || !['ai_extract', 'ai_summary'].includes(tab)) return;
+    const mod = tab === 'ai_summary' ? state.aiSummary : state.aiExtract;
+    // Preserve an in-flight or previously selected generation task when returning to it.
+    if (!mod.running && tab !== hv.returnTab) {
+      const c = state.courses.find(x => x.courseName === hv.courseName);
+      if (c) {
+        mod.courseKey = c.key;
+        const ids = new Set((hv.liveIds || []).map(String));
+        mod.selectedIds = (c.sessions || []).filter(x => ids.has(String(x.primaryId)) || (x.periods || []).some(p => ids.has(String(p.id)))).map(x => String(x.primaryId));
+        mod.resultMd = ''; mod.reasoningMd = ''; mod.activeHistoryId = null;
+        mod.queue = []; mod.focusedTaskId = null; mod.error = ''; mod.previewHidden = false;
+      }
+    }
+    state.activeTab = tab;
+    state.histViewer = null;
+    render();
+  }
 
   function bindEvents() {
     // Nav tabs are handled via persistent delegated listener on `root` above.
@@ -537,7 +1184,7 @@
         const h = state.pptHub.history.find((x) => x.id === id);
         const desc = h ? `${h.courseName} · ${h.label}` : '该条 PPT 提取记录';
         showConfirmDeleteHistDialog(desc, async () => {
-          await getInvoke()?.('delete_ppt_history', { id, accountKey: state.accountKey }).catch(() => {});
+          if (h) { xrhForgetSharedPpt(h); for (const nativeId of h.nativeIds || []) await getInvoke()?.('delete_ppt_history',{id:nativeId,accountKey:state.accountKey}).catch(()=>{}); }
           await loadPptHistoryList();
           showToast('已删除 PPT 记录', 'success');
           render();
@@ -624,12 +1271,16 @@
           customPick: false,
           vttContent: null,
         });
-        if (resp?.ok) showToast(`已导出 PDF 至：${resp.pdfPath || resp.dir || '默认位置'}`, 'success');
+        if (resp?.ok) { if (resp.pdfPath) xrhSharedPptPut({courseName:pv.courseName,liveId:pv.liveId,label:pv.label,manifestPath:pv.manifestPath,pdfPath:resp.pdfPath,dir:resp.outDir || ''}); showToast(`已导出 PDF 至：${resp.pdfPath || resp.dir || '默认位置'}`, 'success'); }
         else showToast(resp?.error || '导出失败', 'error');
       } catch (err) {
         showToast(`导出失败：${err}`, 'error');
       }
     });
+    root.querySelectorAll('[data-auto-ppt-dir]').forEach((btn) => btn.addEventListener('click', async () => {
+      try { await getInvoke()?.('open_folder', {path:btn.dataset.autoPptDir}); }
+      catch (err) { showToast(`打开目录失败：${err}`, 'error'); }
+    }));
 
     // Subtitle generation view bindings
     root.querySelector('#xrh-sg-open-cfg')?.addEventListener('click', () => {
@@ -709,7 +1360,7 @@
           const resp = await invoke('fetch_subtitle_for_live', { liveId, workDetailId: null });
           if (!resp?.vtt) { showToast('未能读取该字幕内容', 'error'); return; }
           const fname = `${sanitizeFilename(labelForLiveId(liveId))}.vtt`;
-          const res = await invoke('save_text_file', { filename: fname, content: resp.vtt, customPick: true });
+          const res = await xrhSaveTextUnique({ filename: fname, content: resp.vtt, customPick: true });
           if (res?.ok) showToast(res.message || `已保存：${fname}`, 'success');
         } catch (err) {
           showToast(`导出失败：${err}`, 'error');
@@ -948,10 +1599,6 @@
         btn.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          if (mod.running) {
-            showToast('当前有任务正在生成，暂不可切换预览', 'info');
-            return;
-          }
           const val = btn.dataset.aiSesPreview.slice(kind.length + 1);
           const curCourse = state.courses.find((c) => c.key === mod.courseKey);
           if (!curCourse) return;
@@ -962,10 +1609,7 @@
             showToast('未找到该课次的生成记录', 'info');
             return;
           }
-          mod.resultMd = hit.content;
-          mod.reasoningMd = '';
-          mod.previewHidden = false;
-          render();
+          xrhOpenHistoryNote(kind, hit, `ai_${kind}`);
         });
       });
       root.querySelector(`#xrh-ai-run-${kind}`)?.addEventListener('click', () => {
@@ -974,6 +1618,7 @@
       });
       root.querySelector(`#xrh-ai-cancel-${kind}`)?.addEventListener('click', () => {
         mod.cancelled = true;
+        mod.preparing = false;
         getInvoke()?.('cancel_bg_ai_batch', { kind }).catch(() => {});
         mod.running = false;
         mod.progressText = '';
@@ -991,18 +1636,29 @@
           render();
         });
       });
-      root.querySelector(`#xrh-ai-export-${kind}`)?.addEventListener('click', () => {
+      root.querySelector(`#xrh-ai-export-${kind}`)?.addEventListener('click', async () => {
         const c = state.courses.find((x) => x.key === mod.courseKey);
-        const name = `${sanitizeFilename(c?.courseName || '课程')}_${kind === 'extract' ? 'AI要点提取' : '字幕归纳总结'}.md`;
-        downloadMarkdown(name, mod.resultMd);
+        const tag = xrhAiLessonTag(mod, c);
+        const pairedEl = kind === 'extract' ? root.querySelector('.xrh-ai-result .xrh-ai-ppt-fig') && root.querySelector('.xrh-ai-result') : null;
+        if (pairedEl) { await window.__xrhExportPairedPdf(c?.courseName || '', tag, pairedEl, false); return; }
+        const name = `${sanitizeFilename(c?.courseName || '课程')}${tag ? '_' + sanitizeFilename(tag) : ''}_${kind === 'extract' ? 'AI要点提取' : '字幕归纳总结'}.md`;
+        const md = kind === 'extract' ? await xrhEnrichMdWithPpt(mod.resultMd, c, c?.courseName || '', xrhResultPptEnabled(mod)) : mod.resultMd;
+        downloadMarkdown(name, md);
       });
-      root.querySelector(`#xrh-ai-export-as-${kind}`)?.addEventListener('click', () => {
+      root.querySelector(`#xrh-ai-export-as-${kind}`)?.addEventListener('click', async () => {
         const c = state.courses.find((x) => x.key === mod.courseKey);
-        const name = `${sanitizeFilename(c?.courseName || '课程')}_${kind === 'extract' ? 'AI要点提取' : '字幕归纳总结'}.md`;
+        const tag = xrhAiLessonTag(mod, c);
+        const pairedEl = kind === 'extract' ? root.querySelector('.xrh-ai-result .xrh-ai-ppt-fig') && root.querySelector('.xrh-ai-result') : null;
+        const account = state.accountKey;
+        const matches = (mod.history || []).filter((h) => h.content === mod.resultMd && (!c || h.courseName === c.courseName));
+        const item = (mod.viewingHistory && mod.activeHistoryId ? (mod.history || []).find((h) => h.id === mod.activeHistoryId) : null) || (matches.length === 1 ? matches[0] : null);
+        if (pairedEl) { const res=await window.__xrhExportPairedPdf(c?.courseName || '',tag,pairedEl,true,item?.xrhCustomTitle?item.title:undefined); if(item && res?.ok){await xrhApplySavedHistoryName(kind,item.id,res,account);render();}return; }
+        const name = xrhHistoryExportFilename(item, `${sanitizeFilename(c?.courseName || '课程')}${tag ? '_' + sanitizeFilename(tag) : ''}_${kind === 'extract' ? 'AI要点提取' : '字幕归纳总结'}.md`);
         const invoke = getInvoke();
         if (invoke) {
-          invoke('save_text_file', { filename: name, content: mod.resultMd, customPick: true })
-            .then((res) => { if (res?.ok && res.message) showToast(res.message, 'success'); })
+          const md = kind === 'extract' ? await xrhEnrichMdWithPpt(mod.resultMd, c, c?.courseName || '', xrhResultPptEnabled(mod)) : mod.resultMd;
+          xrhSaveTextUnique({ filename: name, content: md, customPick: true })
+            .then(async (res) => { if (res?.ok) { if (item) await xrhApplySavedHistoryName(kind, item.id, res, account); showToast(res.message || '已保存', 'success'); render(); } })
             .catch(() => {});
         }
       });
@@ -1120,6 +1776,40 @@
         render();
       });
     });
+    root.querySelectorAll('[data-hv-ai]').forEach(btn => btn.addEventListener('click', () => xrhJumpFromNote(btn.dataset.hvAi)));
+    root.querySelectorAll('[data-hv-note-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hv = state.histViewer;
+        if (!hv) return;
+        const kind = btn.dataset.hvNoteKind === 'summary' ? 'summary' : 'extract';
+        const id = btn.dataset.hvNoteId || '';
+        if (hv.kind === kind && String(hv.id) === String(id)) return;
+        const m = kind === 'summary' ? state.aiSummary : state.aiExtract;
+        const item = (m.history || []).find((h) => String(h.id) === String(id));
+        if (item) xrhOpenHistoryNote(kind, item, hv.returnTab || '');
+      });
+    });
+    root.querySelectorAll('[data-hv-lesson]').forEach((el) => {
+      const go = () => {
+        const hv = state.histViewer;
+        if (!hv) return;
+        const lid = String(el.dataset.hvLesson || '');
+        const list = hv.kind === 'summary' ? (state.aiSummary.history || []) : (state.aiExtract.history || []);
+        const sess = (state.courses.find((c) => c.courseName === hv.courseName)?.sessions || []).find((s) => String(s.primaryId) === lid);
+        const ids = sess ? [lid, ...((sess.periods || []).map((p) => String(p.id)))] : [lid];
+        const item = list.find((h) => h.courseName === hv.courseName && (h.liveIds || []).some((x) => ids.includes(String(x))));
+        if (!item) { showToast('该课次暂无对应历史记录', 'info'); return; }
+        if (String(item.id) === String(hv.id)) return;
+        xrhOpenHistoryNote(hv.kind, item, hv.returnTab || '');
+      };
+      el.addEventListener('click', go);
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    });
+    root.querySelectorAll('[data-hm-share-export]').forEach(btn=>btn.addEventListener('click',xrhPickSharedNotes));
+    root.querySelectorAll('[data-hm-share-batch]').forEach(btn=>btn.addEventListener('click',xrhPickShareFiles));
+    root.querySelectorAll('[data-hm-share-import]').forEach(btn=>btn.addEventListener('click',xrhImportSharedNote));
+    root.querySelector('#xrh-hv-ppt')?.addEventListener('click',()=>{const h=state.histViewer;if(!h)return;xrhSetPptPolicy([h.id],!xrhNotePptEnabled(h));xrhPptPins.clear();xrhCloseAllPptFloats();render();});
+    root.querySelector('#xrh-hv-share')?.addEventListener('click',()=>xrhExportSharedNote(state.histViewer));
     root.querySelector('#xrh-hv-resolve')?.addEventListener('click', async (e) => {
       const hv = state.histViewer;
       const invoke = getInvoke();
@@ -1134,7 +1824,7 @@
         } else {
           await invoke('update_ai_history_content', {
             id: hv.id,
-            content: resolved,
+            content: xrhStoredNoteContent(resolved,hv.shareData,hv.xrhCustomTitle ? hv.title : null),
             accountKey: state.accountKey,
           });
           hv.content = resolved;
@@ -1147,13 +1837,26 @@
         render();
       }
     });
-    root.querySelector('#xrh-hv-saveas')?.addEventListener('click', () => {
+    root.querySelector('#xrh-hv-saveas')?.addEventListener('click', async () => {
       const hv = state.histViewer;
       if (!hv) return;
-      const fname = `${sanitizeFilename(hv.title || hv.courseName || '历史记录')}.md`;
-      getInvoke()?.('save_text_file', { filename: fname, content: hv.content || '', customPick: true })
-        .then((res) => { if (res?.ok && res.message) showToast(res.message, 'success'); })
+      const hvTag = xrhLessonTagOf(hv.liveIds, hv.courseName, hv.title || '');
+      const hvPairedEl = root.querySelector('.xrh-ai-result .xrh-ai-ppt-fig') && root.querySelector('.xrh-ai-result');
+      if (hvPairedEl) { const account=state.accountKey,res=await window.__xrhExportPairedPdf(hv.courseName || '',hvTag,hvPairedEl,true,hv.xrhCustomTitle?hv.title:undefined);if(res?.ok){await xrhApplySavedHistoryName(hv.kind,hv.id,res,account);render();}return; }
+      const hvType = hv.kind === 'summary' ? '字幕归纳总结' : 'AI要点提取';
+      const fname = xrhHistoryExportFilename(hv, hvTag ? `${sanitizeFilename(hv.courseName || '课程')}_${sanitizeFilename(hvTag)}_${hvType}.md` : `${sanitizeFilename(hv.title || hv.courseName || '历史记录')}.md`);
+      const account = state.accountKey;
+      const hvCourse = state.courses.find((c) => c.courseName === hv.courseName);
+      const hvMd = hv.kind === 'summary' ? (hv.content || '') : await xrhEnrichMdWithPpt(hv.content || '', hvCourse, hv.courseName || '',xrhNotePptEnabled(hv));
+      xrhSaveTextUnique({ filename: fname, content: hvMd, customPick: true })
+        .then(async (res) => { if (res?.ok) { await xrhApplySavedHistoryName(hv.kind, hv.id, res, account); showToast(res.message || '已保存', 'success'); render(); } })
         .catch(() => {});
+    });
+    root.querySelector('#xrh-hv-rename')?.addEventListener('click', async () => {
+      const hv = state.histViewer, account = state.accountKey;
+      if (!hv) return;
+      const name = await xrhPromptFileName(hv.title || hv.courseName, true);
+      if (name && await xrhSetHistoryName(hv.kind, hv.id, name, account)) { showToast('历史名称已更新', 'success'); render(); }
     });
     root.querySelectorAll('[data-hm-view]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1162,17 +1865,7 @@
         const m = k === 'extract' ? state.aiExtract : state.aiSummary;
         const item = (m.history || []).find((h) => h.id === id);
         if (item) {
-          // Completely isolated viewer state — NEVER mutates state.aiExtract or state.aiSummary!
-          state.histViewer = {
-            id: item.id,
-            kind: k,
-            courseName: item.courseName,
-            title: item.title,
-            content: item.content,
-            liveIds: Array.isArray(item.liveIds) ? item.liveIds.map(String) : [],
-          };
-          state.activeTab = 'ai_history_view';
-          render();
+          xrhOpenHistoryNote(k, item);
         }
       });
     });
@@ -1183,13 +1876,27 @@
         const m = k === 'extract' ? state.aiExtract : state.aiSummary;
         const item = (m.history || []).find((h) => h.id === id);
         if (item) {
-          const fname = `${sanitizeFilename(item.title)}.md`;
-          getInvoke()?.('save_text_file', { filename: fname, content: item.content, customPick: true })
-            .then((res) => { if (res?.ok && res.message) showToast(res.message, 'success'); })
-            .catch(() => {});
+          (async () => {
+            const hmTag = xrhLessonTagOf(item.liveIds, item.courseName, item.title || '');
+            const hmType = k === 'summary' ? '字幕归纳总结' : 'AI要点提取';
+            const fname = xrhHistoryExportFilename(item, hmTag ? `${sanitizeFilename(item.courseName || '课程')}_${sanitizeFilename(hmTag)}_${hmType}.md` : `${sanitizeFilename(item.title)}.md`);
+            const account = state.accountKey;
+            const hmCourse = state.courses.find((c) => c.courseName === item.courseName);
+            const hmMd = k === 'summary' ? item.content : await xrhEnrichMdWithPpt(item.content, hmCourse, item.courseName || '',xrhNotePptEnabled(item));
+            const res = await xrhSaveTextUnique({ filename: fname, content: hmMd, customPick: true }).catch(() => null);
+            if (res?.ok) { await xrhApplySavedHistoryName(k, id, res, account); showToast(res.message || '已保存', 'success'); render(); }
+          })();
         }
       });
     });
+    root.querySelectorAll('[data-hm-rename]').forEach((btn) => btn.addEventListener('click', async () => {
+      const id = btn.dataset.hmRename, kind = btn.dataset.hmKind, account = state.accountKey;
+      const mod = kind === 'summary' ? state.aiSummary : state.aiExtract;
+      const item = (mod.history || []).find((h) => h.id === id);
+      if (!item) return;
+      const name = await xrhPromptFileName(item.title, true);
+      if (name && await xrhSetHistoryName(kind, id, name, account)) { showToast('历史名称已更新', 'success'); render(); }
+    }));
     root.querySelectorAll('[data-sg-play]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1349,11 +2056,19 @@
     // AI Extract tag & custom prompt
     root.querySelectorAll('[data-ai-tag]').forEach((cb) => {
       cb.addEventListener('change', () => {
-        state.aiExtract.tags[cb.dataset.aiTag] = Boolean(cb.checked);
+        const tag = cb.dataset.aiTag, tags = state.aiExtract.tags;
+        tags[tag] = Boolean(cb.checked);
+        if (tag === 'ppt') {
+          if (!xrhWantsPpt(state.aiExtract)) tags.pptVision = false;
+          render();
+        }
       });
     });
     root.querySelector('#xrh-ai-custom')?.addEventListener('input', (e) => {
-      state.aiExtract.customPrompt = e.target.value;
+      const mod=state.aiExtract;mod.customPrompt=e.target.value;
+      const enabled=xrhWantsPpt(mod),cb=root.querySelector('[data-ai-tag="pptVision"]');
+      if(!enabled)mod.tags.pptVision=false;
+      if(cb){cb.disabled=!enabled||mod.running;cb.checked=enabled&&mod.tags.pptVision;cb.closest('label').style.opacity=enabled?'':'.55';}
     });
 
     // AI history items
@@ -1468,6 +2183,11 @@
     e.preventDefault();
     const liveId = btn.dataset.jumpLive;
     const sec = Number(btn.dataset.jumpSec) || 0;
+    if (xrhReplayMode) { xrhStartPinnedReplay(liveId, sec, btn.textContent || ''); return; }
+    xrhOpenReplayAt(liveId, sec);
+  });
+
+  function xrhOpenReplayAt(liveId, sec) {
     const curTab = state.activeTab === 'ai_summary' ? 'ai_summary' : state.activeTab === 'ai_history_view' ? 'ai_history_view' : 'ai_extract';
     const curMod = curTab === 'ai_summary' ? state.aiSummary : state.aiExtract;
     try {
@@ -1477,7 +2197,7 @@
         selectedIds: curMod.selectedIds || [],
         focusedTaskId: curMod.focusedTaskId || null,
         activeHistoryId: curMod.activeHistoryId || null,
-        histViewer: curTab === 'ai_history_view' ? state.histViewer : null,
+        histViewer: curTab === 'ai_history_view' ? {...state.histViewer,shareData:undefined} : null,
         resultMd: curMod.resultMd || '',
         reasoningMd: curMod.reasoningMd || '',
         scrollY: window.scrollY || document.documentElement.scrollTop || 0,
@@ -1489,7 +2209,7 @@
     document.body.appendChild(ov);
     const url = `http://newes.chaoxing.com/xidianpj/live/viewNewCourseLive1?isStudent=1&liveId=${encodeURIComponent(liveId)}#xrh_t=${sec}&xrh_from=ai`;
     setTimeout(() => { window.location.href = url; }, 50);
-  });
+  }
 
   document.addEventListener('click', (e) => {
     if (state.semesterDropdownOpen && !e.target.closest('.xrh-dd')) {
@@ -1499,6 +2219,8 @@
   });
 
   window.addEventListener('xrh-accounts-changed', async () => {
+    for (const cache of [xrhAiPptCache,xrhAiPptManifestByLive,xrhAiPptVision]) for (const k of Object.keys(cache)) delete cache[k];
+    xrhPptLazyTried.clear();
     await refreshAccountIdentity();
     await loadAiHistories();
     render();
@@ -1567,7 +2289,9 @@
     try {
       if (restoreSaved) {
         if (restoreSaved.activeTab === 'ai_history_view' && restoreSaved.histViewer) {
-          state.histViewer = restoreSaved.histViewer;
+          const prior=restoreSaved.histViewer;
+          const h=(prior.kind==='summary'?state.aiSummary:state.aiExtract).history.find(x=>x.id===prior.id);
+          state.histViewer = {...prior,...(h || {})};
           state.activeTab = 'ai_history_view';
         } else if (restoreSaved.activeTab === 'ai_extract' || restoreSaved.activeTab === 'ai_summary') {
           state.activeTab = restoreSaved.activeTab;

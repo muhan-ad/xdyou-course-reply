@@ -18,6 +18,9 @@ import json
 import os
 import re
 import sys
+import threading
+import time
+import traceback
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,17 +31,166 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-import cv2
-import numpy as np
+
+def _deps_json_mode() -> bool:
+    return "--json-progress" in sys.argv
+
+
+def _deps_log(msg: str, pct: float = 0.0) -> None:
+    if _deps_json_mode():
+        print(json.dumps({"stage": "deps", "pct": pct, "msg": msg}, ensure_ascii=False), flush=True)
+    else:
+        print(f"[deps] {msg}", flush=True)
+
+
+def _write_py_error_log(text: str) -> str:
+    try:
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP") or "."
+        d = Path(base) / "XidianReplayHub" / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / "ppt_extract_error.log"
+        with open(p, "a", encoding="utf-8", errors="replace") as f:
+            f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} pid={os.getpid()} =====\n{text}\n")
+        return str(p)
+    except Exception:
+        return ""
+
+
+def _report_fatal(exc: BaseException) -> None:
+    try:
+        tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    except Exception:
+        tb = repr(exc)
+    logp = _write_py_error_log(tb)
+    msg = f"{type(exc).__name__}: {exc}"[:600]
+    if logp:
+        msg += f"（详情见 {logp}）"
+    try:
+        if _deps_json_mode():
+            print(json.dumps({"stage": "error", "pct": 0, "msg": msg}, ensure_ascii=False), flush=True)
+    except Exception:
+        pass
+    try:
+        print(msg, file=sys.stderr, flush=True)
+    except Exception:
+        pass
+
+
+def _deps_fail(msg: str) -> None:
+    if _deps_json_mode():
+        print(json.dumps({"stage": "error", "pct": 0, "msg": msg}, ensure_ascii=False), flush=True)
+    print(msg, file=sys.stderr, flush=True)
+    raise SystemExit(1)
+
+
+sys.excepthook = lambda et, e, tb: _report_fatal(e if e is not None else BaseException(et.__name__))
+try:
+    threading.excepthook = lambda args: _report_fatal(args.exc_value)
+except Exception:
+    pass
+
+
+def _ensure_python_deps() -> None:
+    """首次使用时自动安装缺失的第三方包（对方电脑只有裸 Python 也能直接用）。"""
+    import importlib.util
+
+    required = [
+        ("cv2", "opencv-python"),
+        ("numpy", "numpy"),
+        ("PIL", "Pillow"),
+    ]
+    missing = [(mod, pkg) for mod, pkg in required if importlib.util.find_spec(mod) is None]
+    if not missing:
+        return
+
+    names = "、".join(pkg for _, pkg in missing)
+    _deps_log(f"首次运行需要安装图像处理组件：{names}（仅一次，请耐心等待）…", 1.0)
+
+    import subprocess
+
+    # 有些精简版 Python 没有 pip，先尝试 ensurepip 补上
+    try:
+        pip_chk = subprocess.run(
+            [sys.executable, "-m", "pip", "--version"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+        )
+        if pip_chk.returncode != 0:
+            _deps_log("检测到缺少 pip，正在初始化…", 1.5)
+            subprocess.run(
+                [sys.executable, "-m", "ensurepip", "--upgrade"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=300,
+            )
+    except Exception:
+        pass
+
+    base = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--quiet"]
+    pkgs = [pkg for _, pkg in missing]
+    tuna = ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple", "--trusted-host", "pypi.tuna.tsinghua.edu.cn"]
+    aliyun = ["-i", "https://mirrors.aliyun.com/pypi/simple/", "--trusted-host", "mirrors.aliyun.com"]
+    attempts = [
+        base + pkgs + tuna,
+        base + pkgs + ["--user"] + tuna,
+        base + pkgs + aliyun,
+        base + pkgs + ["--user"] + aliyun,
+        base + pkgs,
+        base + pkgs + ["--user"],
+    ]
+    last_err = ""
+    for i, cmd in enumerate(attempts):
+        _deps_log(f"正在安装依赖（第 {i + 1}/{len(attempts)} 次尝试）…", 2.0 + i * 0.5)
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=900,
+            )
+        except Exception as err:
+            last_err = str(err)
+            continue
+        if proc.returncode == 0:
+            importlib.invalidate_caches()
+            still = [mod for mod, _ in missing if importlib.util.find_spec(mod) is None]
+            if not still:
+                _deps_log("图像处理组件安装完成", 8.0)
+                return
+            last_err = "pip 执行成功但仍无法导入：" + ", ".join(still)
+        else:
+            tail = "\n".join((proc.stdout or "").strip().splitlines()[-3:])
+            last_err = tail or f"pip 退出码 {proc.returncode}"
+
+    script_dir = Path(__file__).resolve().parent
+    _deps_fail(
+        "自动安装 Python 依赖失败（" + last_err[-300:] + "）。"
+        f"请联网后重试，或手动执行：\"{sys.executable}\" -m pip install -r \"{script_dir / 'requirements.txt'}\""
+    )
+
+
+try:
+    _ensure_python_deps()
+    import cv2
+    import numpy as np
+except SystemExit:
+    raise
+except BaseException as _deps_err:  # 任何初始化问题都给可读错误，不向用户抛 Python traceback
+    _report_fatal(_deps_err)
+    raise SystemExit(1)
 
 try:
     import img2pdf
-except ImportError:
+except Exception:
     img2pdf = None
 
 try:
     from PIL import Image
-except ImportError:
+except Exception:
     Image = None
 
 
@@ -728,10 +880,35 @@ def main() -> int:
         if args.mode == "export":
             return mode_export(args)
         return mode_standalone(args)
-    except Exception as err:
-        emit("error", 0, str(err))
+    except SystemExit:
+        raise
+    except BaseException as err:
+        # 给出可读错误（含出错位置），完整堆栈写入本地日志文件，避免界面只看到“Traceback”
+        try:
+            log_text = "".join(traceback.format_exception(type(err), err, err.__traceback__))
+        except Exception:
+            log_text = repr(err)
+        logp = _write_py_error_log(log_text)
+        where = ""
+        try:
+            tb_list = traceback.extract_tb(err.__traceback__)
+            if tb_list:
+                fr = tb_list[-1]
+                where = f" @ {os.path.basename(fr.filename)}:{fr.lineno} {fr.line or ''}".rstrip()
+        except Exception:
+            pass
+        msg = f"{type(err).__name__}: {err}{where}"[:600]
+        if logp:
+            msg += f"（详情见 {logp}）"
+        emit("error", 0, msg)
         return 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except BaseException as _fatal_err:
+        _report_fatal(_fatal_err)
+        raise SystemExit(1)

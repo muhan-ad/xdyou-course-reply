@@ -673,6 +673,48 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Optional top-pinned slides; notes always retain their full reading width. */
+.xrh-ppt-reading-grid{display:block;min-width:0;}
+.xrh-ppt-reading-grid>.xrh-ai-result{min-width:0;overflow-wrap:anywhere;}
+.xrh-ppt-dock{position:sticky;top:8px;z-index:20;margin:0 0 14px;padding:9px 12px;max-height:42vh;overflow:auto;background:#fff;border:1px solid #d4dae4;border-radius:10px;box-shadow:0 3px 16px #17203316;color:#172033;}
+body.xrh-has-titlebar .xrh-ppt-dock{top:40px;}
+.xrh-ppt-dock[hidden]{display:none!important;}
+.xrh-ppt-dock-head,.xrh-ppt-pin-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}
+.xrh-ppt-dock-head{font-size:13px;margin-bottom:8px;}
+.xrh-ppt-dock button,.xrh-ai-ppt-fig button{border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#172033;padding:4px 8px;cursor:pointer;font:inherit;font-size:12px;}
+.xrh-ppt-dock button:hover,.xrh-ai-ppt-fig button:hover{background:#edf2f7;}
+.xrh-ai-ppt-fig button[aria-pressed=true]{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8;}
+.xrh-ppt-pin-grid{display:grid;grid-template-columns:repeat(var(--xrh-pins,1),minmax(0,1fr));gap:12px;align-items:start;}
+.xrh-ppt-pin-card{min-width:0;width:fit-content;max-width:100%;justify-self:center;}
+.xrh-ppt-pin-card img{display:block;width:auto;height:auto;max-width:100%;max-height:26vh;object-fit:contain;border-radius:5px;cursor:zoom-in;background:transparent;margin:auto;}
+.xrh-ppt-pin-grid[data-count="1"] .xrh-ppt-pin-card img{max-height:32vh;}
+.xrh-ppt-pin-grid[data-count="2"] .xrh-ppt-pin-card img{max-height:27vh;}
+.xrh-ppt-pin-grid[data-count="3"] .xrh-ppt-pin-card img{max-height:23vh;}
+.xrh-ppt-pin-footer{margin-top:4px;line-height:1.25;font-size:11px;color:#45536a;}
+ .xrh-replay-mode{display:flex;justify-content:flex-end;align-items:center;margin:0 0 8px;font-size:12px;color:#45536a;}
+.xrh-replay-mode .xrh-ts-repair{margin-right:auto;padding:4px 9px;border:1px solid #cbd5e1;border-radius:6px;color:#475569;background:#fff;cursor:pointer;font:inherit;}
+.xrh-replay-mode label{display:flex;align-items:center;gap:6px;cursor:pointer;}
+.xrh-ppt-dock-body{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start;}
+.xrh-ppt-dock.has-replay .xrh-ppt-dock-body{grid-template-columns:minmax(0,2fr) minmax(240px,1fr);}
+.xrh-ppt-pin-section[hidden],.xrh-ppt-replay-slot[hidden]{display:none!important;}
+.xrh-ppt-replay-slot{min-width:0;text-align:center;}
+.xrh-pinned-replay{width:fit-content;max-width:100%;margin:0 auto;}
+.xrh-pinned-replay video{display:block;max-width:100%;width:auto;height:auto;max-height:31vh;background:#181818;margin:auto;border-radius:5px;}
+.xrh-ppt-dock.has-replay video{max-height:25vh;}
+.xrh-pinned-replay select{max-width:100%;font-size:12px;border:1px solid #cbd5e1;border-radius:5px;padding:4px;}
+.xrh-replay-status{display:block;font-size:12px;margin-top:4px;}
+.xrh-ppt-lightbox{position:fixed!important;inset:0;z-index:2147483646;background:#111319;display:flex;flex-direction:column;gap:8px;padding:16px;box-sizing:border-box;color:#f5f5f5;font:14px/1.5 system-ui,sans-serif;filter:none!important;}
+.xrh-ppt-lightbox-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0;}
+.xrh-ppt-lightbox-toolbar span{margin-right:auto;}
+.xrh-ppt-lightbox button{background:#292d36;border:1px solid #4a5260;color:#f3f4f6;cursor:pointer;padding:8px 12px;border-radius:6px;}
+.xrh-ppt-lightbox-stage{overflow:auto;flex:1;min-height:0;text-align:center;background:#181a20;}
+.xrh-ppt-lightbox-stage img{display:inline-block;object-fit:contain;max-width:none!important;max-height:none!important;filter:none!important;opacity:1!important;}
+/* Exactly invert twice on AI pages, without brightness or saturation transforms on slide pixels. */
+html.xrh-dark.xrh-ai-scroll-on #xrh-root>.xrh-app-layout{filter:invert(1)!important;}
+html.xrh-dark.xrh-ai-scroll-on #xrh-root>.xrh-app-layout :is(.xrh-ai-ppt-fig img,.xrh-ppt-dock img,.xrh-pinned-replay video){filter:invert(1)!important;opacity:1!important;}
+html.xrh-dark .xrh-ppt-lightbox img{filter:none!important;}
+
+
 .xrh-ph-stream-preview {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -800,3 +842,29 @@
   opacity: 1;
   background: rgba(0, 0, 0, 0.06);
 }
+
+/* ===== 悬浮窗：固定的 PPT / 老师讲解视频（可拖动、滚轮缩放、拖右下角调整大小） ===== */
+#xrh-float-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483200; }
+.xrh-float-win { position: fixed; pointer-events: auto; background: #fff; border: none; border-radius: 12px; box-shadow: 0 18px 48px rgba(15, 23, 42, 0.32); overflow: hidden; color: #172033; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+.xrh-float-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px 6px 10px; background: #f1f5f9; border-bottom: none; cursor: move; user-select: none; font-size: 12px; font-weight: 600; }
+.xrh-float-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrh-float-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.xrh-float-actions button, .xrh-float-actions select { border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #172033; padding: 2px 6px; font-size: 11px; cursor: pointer; font-family: inherit; }
+.xrh-float-actions button:hover { background: #e2e8f0; }
+.xrh-float-body { position: relative; line-height: 0; background: #0b1120; }
+.xrh-float-body img { display: block; width: 100%; height: auto; cursor: zoom-in; }
+.xrh-float-body video { display: block; width: 100%; height: auto; max-height: none; background: #000; }
+.xrh-float-status { display: block; padding: 4px 8px; font-size: 11px; line-height: 1.4; color: #64748b; background: #fff; }
+.xrh-float-status[hidden] { display: none !important; }
+.xrh-float-resize { position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; cursor: nwse-resize; background: transparent; z-index: 9; pointer-events: auto; }
+.xrh-float-resize::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 12px; height: 12px; border-right: 2px solid rgba(255,255,255,0.85); border-bottom: 2px solid rgba(255,255,255,0.85); border-radius: 0 0 4px 0; pointer-events: none; }
+html.xrh-dark .xrh-float-win { background: #25272c; border: none; color: #e4e4e7; }
+html.xrh-dark .xrh-float-head { background: #2f3238; border-bottom: none; }
+html.xrh-dark .xrh-float-actions button, html.xrh-dark .xrh-float-actions select { background: #25272c; color: #e4e4e7; border-color: #4b4f57; }
+html.xrh-dark .xrh-float-actions button:hover { background: #3a3d44; }
+html.xrh-dark .xrh-float-status { background: #25272c; color: #a1a1aa; }
+
+.xrh-hv-note-tabs { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; padding:4px; border:1px solid #e4e4e7; border-radius:10px; background:#f8fafc; }
+.xrh-hv-note-tab { padding:6px 12px; border:1px solid transparent; border-radius:8px; background:transparent; color:#52525b; font-size:12px; cursor:pointer; }
+.xrh-hv-note-tab:hover { background:#eef2f7; color:#18181b; }
+.xrh-hv-note-tab.is-active { background:#fff; border-color:#d97706; color:#b45309; font-weight:600; box-shadow:0 1px 2px #00000012; }

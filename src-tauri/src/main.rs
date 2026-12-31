@@ -97,6 +97,7 @@ fn main() {
             start_bg_ai_single,
             load_ai_history,
             save_ai_history,
+            rename_ai_history,
             delete_ai_history,
             start_ppt_preview,
             export_ppt_from_selection,

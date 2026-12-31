@@ -912,11 +912,12 @@ if os.name == 'nt':
         u = site.getusersitepackages()
         if u: roots.append(u)
     except Exception: pass
+    dll_handles = []
     for r in roots:
-        for sub in ('cublas', 'cudnn'):
+        for sub in ('cublas', 'cudnn', 'cuda_runtime', 'cuda_nvrtc'):
             b = Path(r) / 'nvidia' / sub / 'bin'
             if b.is_dir():
-                try: os.add_dll_directory(str(b))
+                try: dll_handles.append(os.add_dll_directory(str(b.resolve())))
                 except Exception: pass
     try:
         ctypes.WinDLL('cublas64_12.dll')

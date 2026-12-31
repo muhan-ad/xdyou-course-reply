@@ -37,6 +37,8 @@ async fn start_ppt_preview(
     let win = window.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         let mut cmd = Command::new("python");
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
         cmd.arg(&script_path)
             .arg(&mp4_url)
             .arg("--mode")
@@ -199,6 +201,8 @@ async fn export_ppt_from_selection(
     let out_dir_str = target_dir.to_string_lossy().to_string();
     let res = tauri::async_runtime::spawn_blocking(move || {
         let mut cmd = Command::new("python");
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
         cmd.arg(&script_path)
             .arg("--mode")
             .arg("export")
@@ -303,6 +307,8 @@ async fn run_ppt_extract(
     };
 
     let mut cmd = Command::new("python");
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
     cmd.arg(&script_path)
         .arg(&mp4_url)
         .arg("-o")
@@ -456,7 +462,7 @@ async fn ai_filter_ppt_slides(window: WebviewWindow, slides: Vec<String>) -> AiP
                     let mut content: Vec<serde_json::Value> = Vec::new();
                     content.push(serde_json::json!({
                         "type": "text",
-                        "text": "请检查下面几张课堂录屏截图（每张前面标有编号），找出明显不是有效 PPT 课件页的废页（例如：签到二维码、Windows/macOS 桌面任务栏、黑屏/空白/过渡模糊帧、弹窗广告、非课件画面、嵌入视频画面）。严禁误删包含公式/文字/图表的正常 PPT 页。仅返回 JSON：{\"exclude\": [编号...], \"reasons\": {\"编号\": \"简短原因\"}}，若全部正常则返回 {\"exclude\": [], \"reasons\": {}}。"
+                        "text": "检查课堂截图，严格使用每张前的原编号。仅排除签到二维码、空白、非课件等废页，勿误删正常页。逐张在reasons转写清晰可见的题干、条件、选项、公式、图示、教师板书步骤；不补造或自行求解，模糊处注明。每张都返回。仅JSON：{\"exclude\":[废页编号],\"reasons\":{\"编号\":\"原文或废页原因\"}}。"
                     }));
                     for (j, path) in chunk.iter().enumerate() {
                         let idx = offset + j;

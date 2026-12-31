@@ -1302,7 +1302,7 @@
           ].join('\n');
           if (invoke && saveDir) {
             try {
-              const res = await invoke('save_text_file', { dir: saveDir, filename, content: md, customPick: false });
+              const res = await xrhSaveTextUnique({ dir: saveDir, filename, content: md, customPick: false });
               if (res && res.ok) showToast(res.message || `已保存至：${saveDir}\\${filename}`);
               else showToast(`保存失败：${res?.error || '未知错误'}`);
             } catch {
@@ -1344,7 +1344,7 @@
           const md = [`# ${meta.courseName} - 课程字幕汇总`, '', `- 导出时间：${new Date().toLocaleString('zh-CN')}`, `- 已提取字幕：${withSub.length} / ${targetItems.length} 节`, '', '---', '', sections.join('\n\n---\n\n'), ''].join('\n');
           if (invoke && saveDir) {
             try {
-              const res = await invoke('save_text_file', { dir: saveDir, filename, content: md, customPick: false });
+              const res = await xrhSaveTextUnique({ dir: saveDir, filename, content: md, customPick: false });
               if (res && res.ok) showToast(res.message || `已保存至：${saveDir}\\${filename}`);
               else showToast(`保存失败：${res?.error || '未知错误'}`);
             } catch {

@@ -344,19 +344,6 @@
       </section>`;
   }
 
-  function renderNonCourseList() {
-    if (state.nonCourses.length === 0) return `<div class="xrh-empty"><p class="xrh-empty-title">暂无非课程回放</p></div>`;
-    return `<div class="xrh-noncourse-list">${state.nonCourses.map((item) => `
-      <div class="xrh-noncourse-card">
-        ${item.img ? `<img class="xrh-noncourse-thumb" src="${escapeHtml(item.img)}" alt="" loading="lazy" />` : ''}
-        <div class="xrh-noncourse-body">
-          <h3 class="xrh-noncourse-title">${escapeHtml(item.title)}</h3>
-          <p class="xrh-noncourse-meta">${escapeHtml(item.meta)}</p>
-        </div>
-        ${item.href ? `<a class="xrh-btn xrh-btn-primary xrh-btn-sm" href="${escapeHtml(item.href)}">观看回放</a>` : ''}
-      </div>`).join('')}</div>`;
-  }
-
   function renderAiView(kind) {
     const isExtract = kind === 'extract';
     const mod = isExtract ? state.aiExtract : state.aiSummary;
@@ -376,14 +363,14 @@
           const histDim = isHistView && !checked;
           const isGen = genSet.has(String(s.primaryId));
           return `
-            <label class="xrh-ai-ses-chip ${checked ? 'is-checked' : ''} ${mod.running ? 'is-locked' : ''} ${histDim ? 'is-hist-disabled' : ''} ${isGen ? 'is-generated' : ''}" ${isGen ? 'title="该课次已有生成记录"' : ''}>
+            <label class="xrh-ai-ses-chip ${checked ? 'is-checked' : ''} ${mod.running && !isGen ? 'is-locked' : ''} ${histDim ? 'is-hist-disabled' : ''} ${isGen ? 'is-generated' : ''}" ${isGen ? 'title="该课次已有生成记录"' : ''}>
               <input type="checkbox" data-ai-ses="${kind}" value="${escapeHtml(s.primaryId)}" ${checked ? 'checked' : ''} ${lockedAttr} />
               <span>第${s.week}周 ${escapeHtml(s.weekDayLabel)} ${escapeHtml(s.sectionLabel)}</span>
               ${isGen ? `<button type="button" class="xrh-ai-ses-prev-btn" data-ai-ses-preview="${kind}:${escapeHtml(s.primaryId)}" title="预览该课次已生成内容">预览</button>` : ''}
             </label>`;
         }).join('');
 
-    const outMode = mod.outputMode === 'per_lesson' ? 'per_lesson' : 'merge';
+    const outMode = mod.outputMode === 'merge' ? 'merge' : 'per_lesson';
     const modeToggleHtml = `
       <div class="xrh-ai-mode-seg" role="radiogroup" aria-label="汇总方式">
         <button type="button" class="xrh-ai-mode-btn ${outMode === 'merge' ? 'is-active' : ''}" data-ai-out-mode="${kind}:merge" ${lockedAttr}>合并总结</button>
@@ -400,10 +387,12 @@
                 <label class="xrh-ai-tag"><input type="checkbox" data-ai-tag="exam" ${mod.tags.exam ? 'checked' : ''} ${lockedAttr} /> 考试重点</label>
                 <label class="xrh-ai-tag"><input type="checkbox" data-ai-tag="req" ${mod.tags.req ? 'checked' : ''} ${lockedAttr} /> 课程要求</label>
                 <label class="xrh-ai-tag"><input type="checkbox" data-ai-tag="other" ${mod.tags.other ? 'checked' : ''} ${lockedAttr} /> 其他注意事项</label>
+                <label class="xrh-ai-tag" title="提取并保存 PPT 截图，按教师字幕出处匹配配图。"><input type="checkbox" data-ai-tag="ppt" ${mod.tags.ppt ? 'checked' : ''} ${lockedAttr} /> 结合 PPT 讲题</label>
+                <label class="xrh-ai-tag" title="默认关闭。开启后调用配置的识图模型补全题目、公式和图示，增加 Token 用量；关闭仍保留 PPT 原图。" ${xrhWantsPpt(mod) ? '' : 'style="opacity:.55"'}><input type="checkbox" data-ai-tag="pptVision" ${xrhWantsPpt(mod) && mod.tags.pptVision ? 'checked' : ''} ${xrhWantsPpt(mod) ? lockedAttr : 'disabled'} /> 同时调用 PPT 识图</label>
               </div>
               ${modeToggleHtml}
             </div>
-            <input id="xrh-ai-custom" class="xrh-search" style="width:100%;margin-top:8px;" type="text" value="${escapeHtml(mod.customPrompt)}" placeholder="自定义想提取的内容（如：平时分占比、实验提交要求、不考章节）" ${lockedAttr} />
+            <input id="xrh-ai-custom" class="xrh-search" style="width:100%;margin-top:8px;" type="text" value="${escapeHtml(mod.customPrompt)}" placeholder="自定义要求（可粘贴题目文字，或输入想提取的重点）" ${lockedAttr} />
           </div>`
         : `
           <div class="xrh-ai-block ${mod.running ? 'is-locked' : ''}">
