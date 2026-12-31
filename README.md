@@ -1,6 +1,8 @@
 # 西电课程回放中心 (Xidian Replay Hub)
 
-西电智课平台：下载回放，字幕下载，归纳课程重点，提取ppt，下载课程音频
+<p>&emsp;&emsp;大家好，我是慕寒，这是我继物理实验报告应用之后的第二个针对西电学生优化学习体验的应用。主要关于课程回放的一系列功能，很适合期末复习和平时学习，简单来说，我是围绕课程字幕来展开这个应用的，所有的设计几乎都是为了课程字幕而服务。<br/></p>
+<p>&emsp;&emsp;课程字幕能做的什么？老师说过的所有重点、考点、课程要求全部都在字幕里面，所以字幕即课程、字幕即考点，如果你的老师在最后一节课不会划重点，那么就可以从他每节课的字幕下手自己总结，如果老师讲的不好呢？你可以借别人的号，用别人老师上课的字幕总结。<br/></p>
+<p>&emsp;&emsp;除此之外呢，还有些稀碎的设计我就不过多赘述了，总之在ai如此牛逼的当下，要善用各种资料辅助自己学习，预祝各位在工具的帮助下获得好成绩，以下是正式的介绍：</p>
 
 ## 主要功能
 
@@ -25,8 +27,8 @@
 - **桌面壳**：Tauri 
 - **后端**：Rust
 - **前端**：HTML/CSS/JS
-- **工具链**：Python
-
+- **工具链**：Python<br/>
+为什么选这个技术栈呢，因为我只用过tauri和electron，但是electron太大了，所以就用这个了。
 ## 本地构建
 
 ```powershell
@@ -38,6 +40,10 @@ cargo build --release --manifest-path src-tauri/Cargo.toml
 ```
 
 构建完成后，将 `src-tauri/target/release/xidian-replay-desktop.exe` 复制到 `release-app/西电课程回放中心.exe` 即可（运行时需保留同级 `tools/` 目录）。
+
+## 如何下载？
+1.告诉你的ai，为我下载https://github.com/muhan-ad/xdyou-course-reply 这个项目，安装到我的本地。<br/>
+2.下载https://github.com/muhan-ad/xdyou-course-reply/releases 处的安装包，目前只有windows版本。
 
 ## 说明
 
