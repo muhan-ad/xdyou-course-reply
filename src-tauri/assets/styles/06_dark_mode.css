@@ -1,0 +1,135 @@
+/* Dark mode: toggled by the sun button in the title bar (html.xrh-dark).
+   Implemented as an invert + hue-rotate filter on our own UI containers so every
+   component follows automatically; photos/videos/iframe/canvas are counter-inverted. */
+html.xrh-dark,
+html.xrh-dark body,
+html.xrh-dark body.xrh-active,
+html.xrh-dark #xrh-root,
+html.xrh-dark body.xrhp-active,
+html.xrh-dark #xrhp-root {
+  background: var(--xrh-dark-bg, #16171b) !important;
+}
+/* 柔和模式：在反色基础上大幅降低对比度/亮度/饱和度，避免纯黑纯白和蓝绿亮色刺眼 */
+html.xrh-dark #xrh-root > .xrh-app-layout,
+html.xrh-dark #xrh-titlebar,
+html.xrh-dark #xrh-shim-toast,
+html.xrh-dark .xrh-toast-pop,
+html.xrh-dark .xrh-nav-overlay,
+html.xrh-dark .xrh-tour-popover,
+html.xrh-dark #xrh-settings-modal > :not(img),
+html.xrh-dark .xrh-alert-backdrop > :not(img),
+html.xrh-dark .xrhp-header,
+html.xrh-dark .xrhp-sidebar,
+html.xrh-dark .xrhp-subtitle-card,
+html.xrh-dark .xrhp-ppt-card,
+html.xrh-dark .xrhp-nav-overlay,
+html.xrh-dark #xrhp-toast,
+html.xrh-dark .xrhp-ppt-modal-backdrop > * {
+  filter: invert(1) contrast(var(--xrh-dc, 1)) brightness(var(--xrh-db, 1)) saturate(var(--xrh-ds, 1));
+}
+/* 播放器视频区域（#xrhp-player-slot）不套滤镜，视频画面保持原色 */
+html.xrh-dark .xrhp-player-card {
+  border-color: #26282d !important;
+}
+/* 图片/视频/iframe 的逆滤镜：抵消父容器的反色（柔和容器需用完整的逆运算） */
+html.xrh-dark :is(#xrh-root > .xrh-app-layout, #xrh-shim-toast, .xrh-toast-pop, .xrh-nav-overlay, .xrh-tour-popover, #xrh-settings-modal > *, .xrh-alert-backdrop > *, .xrh-ph-modal-backdrop > *, .xrhp-header, .xrhp-sidebar, .xrhp-subtitle-card, .xrhp-ppt-card, .xrhp-nav-overlay, #xrhp-toast, .xrhp-ppt-modal-backdrop > *) :is(img, video, canvas, iframe) {
+  filter: saturate(var(--xrh-ds-inv, 1)) brightness(var(--xrh-db-inv, 1)) contrast(var(--xrh-dc-inv, 1)) invert(1);
+}
+/* 深色模式下阴影会被反色成白色光晕（设置弹窗、悬停卡片“闪白光”），统一去掉 */
+html.xrh-dark #xrh-settings-modal > *,
+html.xrh-dark .xrh-alert-backdrop > *,
+html.xrh-dark .xrh-ph-modal-backdrop > *,
+html.xrh-dark .xrhp-ppt-modal-backdrop > *,
+html.xrh-dark .xrh-tour-popover,
+html.xrh-dark .xrh-toast-pop,
+html.xrh-dark :is(#xrh-root > .xrh-app-layout, #xrh-settings-modal > *, .xrh-alert-backdrop > *, .xrh-ph-modal-backdrop > *, .xrhp-header, .xrhp-sidebar, .xrhp-subtitle-card, .xrhp-ppt-card, .xrhp-ppt-modal-backdrop > *) * {
+  box-shadow: none !important;
+}
+/* 滚动条：视口滚动条本身不被滤镜反色，直接给深色；容器内滚动条会被滤镜反色，所以给反色前的浅色 */
+html.xrh-dark::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html.xrh-dark::-webkit-scrollbar-track {
+  background: #18181b;
+}
+html.xrh-dark::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 6px;
+}
+html.xrh-dark::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+html.xrh-dark ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html.xrh-dark ::-webkit-scrollbar-track {
+  background: #e7e7e4;
+}
+html.xrh-dark ::-webkit-scrollbar-thumb {
+  background: #a1a19b;
+  border-radius: 6px;
+}
+html.xrh-dark ::-webkit-scrollbar-thumb:hover {
+  background: #8a8a85;
+}
+/* 原生下拉框弹层（不经过滤镜）使用深色主题 */
+html.xrh-dark select {
+  color-scheme: dark;
+}
+html.xrh-dark option {
+  background: #18181b;
+  color: #f4f4f5;
+}
+/* 统一课程进度条颜色：浅色模式为品牌蓝，深色模式为柔和暖金，不再按课程五彩轮换 */
+.xrh-mini-bar-fill,
+.xrh-card-progress-row .xrh-mini-bar-fill,
+.xrh-card-stripe {
+  background: #2563eb !important;
+}
+html.xrh-dark .xrh-mini-bar-fill,
+html.xrh-dark .xrh-card-progress-row .xrh-mini-bar-fill,
+html.xrh-dark .xrh-card-stripe {
+  background: var(--xrh-bar, #d97706) !important;
+}
+html.xrh-dark .xrh-card-progress-row .xrh-mini-bar {
+  background: #d4d5d2 !important;
+}
+/* 设置弹窗里的颜色选择器色块显示真实颜色（不受反色滤镜影响） */
+html.xrh-dark .xrh-ap-row input[type=color] {
+  filter: saturate(var(--xrh-ds-inv, 1)) brightness(var(--xrh-db-inv, 1)) contrast(var(--xrh-dc-inv, 1)) invert(1);
+}
+
+/* A native, non-filtered preview. Slide pixels remain unchanged. */
+html.xrh-dark .xrh-ph-modal-backdrop { background:rgba(0,0,0,.65); }
+html.xrh-dark .xrh-ph-modal-dialog { background:#191b20; color:#e8eaf0; border-color:#383c46; filter:none!important; }
+html.xrh-dark .xrh-ph-modal-head { border-color:#383c46; }
+html.xrh-dark .xrh-ph-modal-head strong { color:#f4f5f7!important; }
+html.xrh-dark .xrh-ph-modal-dialog :is(.xrh-hm-stat,.xrh-ph-meta,.xrh-ph-modal-body>div[style]) { color:#c4c8d0!important; }
+html.xrh-dark .xrh-ph-modal-dialog .xrh-btn { background:#292d35; color:#eef0f5; border-color:#444a55; }
+html.xrh-dark .xrh-ph-modal-dialog .xrh-btn:hover { background:#3a414d; }
+html.xrh-dark .xrh-ph-modal-dialog .xrh-btn-primary { background:#2563eb; color:#fff; border-color:#5084f4; }
+html.xrh-dark .xrh-ph-modal-dialog .xrh-btn:disabled { opacity:.5; }
+html.xrh-dark .xrh-ph-tile { background:#24272e; border-color:#4b505a; }
+html.xrh-dark .xrh-ph-tile.is-selected { border-color:#70a3ff; }
+html.xrh-dark .xrh-ph-tile.is-excluded { opacity:.65; }
+html.xrh-dark .xrh-ph-modal-dialog img { filter:none!important; }
+html.xrh-dark .xrh-ph-meta span { color:#c4b5fd!important; }
+html.xrh-dark .xrh-ph-modal-body::-webkit-scrollbar-track { background:#20232a; }
+html.xrh-dark .xrh-ph-modal-body::-webkit-scrollbar-thumb { background:#505660; }
+html.xrh-dark .xrh-ph-modal-dialog :is(.xrhp-ppt-ai-prog,.xrhp-ppt-ai-usage) { background:#292d3a!important; border-color:#454b61!important; color:#dbe3f6!important; }
+
+/* These colours are deliberately pre-inverted: the layout applies one filter. */
+html.xrh-dark .xrh-app-layout .xrh-ai-result { background:#e6e4e1; color:#202020; border-color:#c8c5c1; }
+html.xrh-dark .xrh-app-layout .xrh-ai-result :is(h1,h2,h3,h4,strong,.xrh-math-inline,.xrh-math-block) { color:#101010; }
+html.xrh-dark .xrh-app-layout .xrh-ai-result :is(.xrh-math-block,.xrh-ai-ppt-fig,blockquote) { background:#dbd9d6; border-color:#bebaaf; }
+html.xrh-dark .xrh-app-layout .xrh-ai-ppt-fig figcaption { color:#393939; }
+html.xrh-dark .xrh-app-layout :is(.xrh-toast-pop,.xrh-nav-overlay,.xrh-tour-popover),
+html.xrh-dark .xrh-app-layout :is(#xrh-settings-modal,.xrh-alert-backdrop) > :not(img) { filter:none; }
+
+/* AI 讲题 PPT 图文对照卡片 */
+.xrh-ai-ppt-fig { display:block; float:none; clear:both; width:fit-content; max-width:min(100%, 920px); margin:12px 0 14px; padding:8px; border:1px solid #e4e4e7; border-radius:10px; background:#f8fafc; }
+.xrh-ai-ppt-fig img { display:block; width:auto; height:auto; max-width:100%; max-height:min(62vh,520px); object-fit:contain; border-radius:6px; background:transparent; margin-inline:auto; cursor:zoom-in; }
+.xrh-ai-ppt-fig figcaption { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:6px; font-size:11px; color:#64748b; }
+li > .xrh-ai-ppt-fig { list-style:none; }

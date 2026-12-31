@@ -1,5 +1,12 @@
   // ==================== Standalone PPT Management Hub ====================
-  let bgPptUnlisten = null;
+  let bgPptUnlisten = null, xrhPptBatchContext = null;
+  function xrhSyncCompletedPpt(st) {
+    const ctx = xrhPptBatchContext;
+    if (!ctx || st?.courseName !== ctx.courseName) return;
+    for (const it of st.items || []) if (it.status === 'done' && it.manifestPath && ctx.variants[it.liveId]) {
+      xrhSharedPptPut({courseName:ctx.courseName,liveId:String(it.liveId),label:it.label,manifestPath:it.manifestPath,slideCount:it.slideCount,source:'manual',...ctx.variants[it.liveId]},ctx.account);
+    }
+  }
   async function syncBgPptStatusOnMount() {
     const invoke = getInvoke();
     if (!invoke) return;
@@ -9,6 +16,7 @@
         bgPptUnlisten = await listen('bg-ppt-status', (ev) => {
           const st = ev?.payload;
           if (!st) return;
+          xrhSyncCompletedPpt(st);
           const prevRunning = state.pptHub.running;
           const prevItems = state.pptHub.items || [];
           const nextItems = Array.isArray(st.items) ? st.items : [];
@@ -49,7 +57,7 @@
     if (!invoke) return;
     try {
       const list = await invoke('load_ppt_history', { accountKey: state.accountKey });
-      state.pptHub.history = Array.isArray(list) ? list : [];
+      state.pptHub.history = xrhSharedPptHistory(Array.isArray(list) ? list : []);
     } catch {}
   }
 
@@ -106,23 +114,36 @@
     ph.starting = true;
     render();
     try {
-      const reqItems = [];
+      const reqItems = [], reused = [], variants = {}, seen = new Set();
+      const nativeRows = await invoke('load_ppt_history',{accountKey:state.accountKey}).catch(()=>[]);
+      const streamIdx = Number(ph.streamIdx), keepBrief = Boolean(ph.keepBrief);
       for (const lid of ph.selectedIds) {
-        const s = course.sessions.find((x) => String(x.primaryId) === String(lid));
-        const lbl = s ? `第${s.week}周 ${s.weekDayLabel} ${s.sectionLabel}`.trim() : `课时 ${lid}`;
-        const mp4Resp = await invoke('fetch_mp4_urls', { liveId: String(lid) }).catch(() => null);
-        const urls = Array.isArray(mp4Resp?.urls) ? mp4Resp.urls : [];
-        const picked = urls[ph.streamIdx] || urls[1] || urls[0] || '';
-        if (!picked) {
-          showToast(`${lbl}：未获取到视频流地址，已跳过`, 'error');
-          continue;
+        const ses = course.sessions.find(x => String(x.primaryId) === String(lid));
+        const periods = ses ? getSessionPlayablePeriods(ses) : [{id:lid}];
+        for (const p of periods) {
+          const liveId = String(p.id); if (seen.has(liveId)) continue; seen.add(liveId);
+          const lbl = ses ? `第${ses.week}周 ${ses.weekDayLabel || ''} 第${p.jie || ses.primaryJie || '?'}节`.trim() : `课时 ${liveId}`;
+          const hit = await xrhFindReusablePpt(course.courseName,liveId,streamIdx,keepBrief,nativeRows);
+          if (hit) {
+            xrhSharedPptPut({...hit.row,slideCount:hit.slides.length});
+            reused.push({liveId,label:lbl,manifestPath:hit.row.manifestPath,slideCount:hit.slides.length,status:'done',msg:'已复用'});
+            continue;
+          }
+          const mp4Resp = await invoke('fetch_mp4_urls', {liveId}).catch(()=>null);
+          const urls = Array.isArray(mp4Resp?.urls) ? mp4Resp.urls : [];
+          const effective = urls[streamIdx] ? streamIdx : urls[1] ? 1 : 0, picked = urls[effective];
+          if (!picked) { showToast(`${lbl}：未获取到视频流地址，已跳过`,'error'); continue; }
+          variants[liveId] = {streamIdx:effective,keepBrief};
+          reqItems.push({liveId,label:lbl,mp4Url:picked});
         }
-        reqItems.push({ liveId: String(lid), label: lbl, mp4Url: picked });
       }
-      if (reqItems.length === 0) {
-        showToast('所选课次均无法获取视频流地址', 'error');
+      if (reused.length) { await loadPptHistoryList(); showToast(`已复用 ${reused.length} 节已有 PPT，无需重新提取`); }
+      if (!reqItems.length) {
+        if (reused.length) ph.items = reused;
+        else showToast('所选课次均无法获取视频流地址','error');
         return;
       }
+      xrhPptBatchContext = {account:state.accountKey,courseName:course.courseName,variants};
       await syncBgPptStatusOnMount();
       const st = await invoke('start_bg_ppt_batch', {
         courseName: course.courseName,
@@ -132,6 +153,7 @@
       });
       ph.running = Boolean(st?.running);
       ph.items = Array.isArray(st?.items) ? st.items : [];
+      xrhSyncCompletedPpt(st);
       showToast(`已启动后台 PPT 提取（共 ${reqItems.length} 节）`, 'success');
     } catch (err) {
       showToast(`启动 PPT 提取失败：${err}`, 'error');
@@ -369,17 +391,19 @@
   function renderPptHubView() {
     const ph = state.pptHub;
     if (ph.subTab === 'history') {
+      const autoRows = xrhAutoPptHistory().filter(r => !(ph.history || []).some(h => h.pdfPath === r.pdfPath)).map((r) => `<article class="xrh-hm-item-card is-blue"><div class="xrh-hm-item-title">${escapeHtml(r.courseName)} · ${escapeHtml(r.label)}</div><div class="xrh-hm-stat" style="overflow-wrap:anywhere;">${escapeHtml(r.pdfPath)}</div>${r.dir ? `<button class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-auto-ppt-dir="${escapeHtml(r.dir)}">打开保存目录</button>` : ''}</article>`).join('');
       const rows = (ph.history || [])
         .map(
           (h) => `
           <article class="xrh-hm-item-card is-blue">
             <div class="xrh-hm-item-top">
-              <span class="xrh-hm-badge is-blue">PPT</span>
-              <span class="xrh-hm-stat">${h.slideCount || 0} 页</span>
+              <span class="xrh-hm-badge is-blue">${h.source === 'ai' ? 'PPT · AI讲解' : 'PPT'}</span>
+              <span class="xrh-hm-stat">${h.slideCount ? h.slideCount + ' 页' : '已有课件'}</span>
             </div>
             <div class="xrh-hm-item-title">${escapeHtml(h.courseName)} · ${escapeHtml(h.label)}</div>
             <div class="xrh-hm-item-actions">
               <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-ph-hist-open="${escapeHtml(h.id)}">预览筛选</button>
+              ${h.dir ? `<button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-auto-ppt-dir="${escapeHtml(h.dir)}">打开保存目录</button>` : ''}
               <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm xrh-hm-del" data-ph-hist-del="${escapeHtml(h.id)}">删除</button>
             </div>
           </article>`
@@ -392,6 +416,7 @@
             <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-ph-hist-refresh">刷新</button>
           </div>
           ${rows ? `<div class="xrh-hm-subgrid">${rows}</div>` : '<div class="xrh-hm-empty">暂无 PPT 提取历史记录</div>'}
+          ${autoRows ? `<div class="xrh-sg-head" style="margin-top:18px;"><div class="xrh-sg-course-name">AI 讲解自动保存的 PPT PDF</div></div><div class="xrh-hm-subgrid">${autoRows}</div>` : ''}
         </div>
         ${renderPptHubPreviewPanel()}`;
     }
@@ -415,12 +440,13 @@
       ? '<div class="xrh-muted" style="font-size:12px;">该课程暂无可回放课次</div>'
       : playable.map((s) => {
           const checked = ph.selectedIds.includes(String(s.primaryId));
-          const hist = histByLive.get(String(s.primaryId));
+          const records = getSessionPlayablePeriods(s).map(p=>histByLive.get(String(p.id))).filter(Boolean);
+          const hist = records[0];
           return `
             <label class="xrh-ai-ses-chip ${checked ? 'is-checked' : ''} ${hist ? 'is-generated' : ''}">
               <input type="checkbox" data-ph-ses="1" value="${escapeHtml(s.primaryId)}" ${checked ? 'checked' : ''} />
               <span>第${s.week}周 ${escapeHtml(s.weekDayLabel)} ${escapeHtml(s.sectionLabel)}</span>
-              ${hist ? `<button type="button" class="xrh-ai-ses-prev-btn" data-ph-hist-open="${escapeHtml(hist.id)}">预览</button>` : ''}
+              ${hist ? `<button type="button" class="xrh-ai-ses-prev-btn" data-ph-hist-open="${escapeHtml(hist.id)}">预览${records.length > 1 ? ` (${records.length})` : ''}</button>` : ''}
             </label>`;
         }).join('');
 
@@ -720,37 +746,8 @@
     }
   }
 
-  function saveAiCourseUsage(kind, courseName, entry) {
-    const store = getAiGenStatsStore();
-    const bucket = kind === 'extract' ? 'extract' : 'summary';
-    if (!store[bucket] || typeof store[bucket] !== 'object') store[bucket] = {};
-    if (courseName) store[bucket][courseName] = entry;
-    persistAiGenStatsStore();
-    return store[bucket];
-  }
-
   function loadHistGenStats() {
     return getAiGenStatsStore().stats || {};
-  }
-
-  function saveHistGenStat(histId, usage, elapsedSec) {
-    if (!histId) return;
-    const store = getAiGenStatsStore();
-    if (!store.stats || typeof store.stats !== 'object') store.stats = {};
-    const pt = Number(usage?.promptTokens) || 0;
-    const ct = Number(usage?.completionTokens) || 0;
-    const cached = Number(usage?.cachedTokens) || 0;
-    const elSec = Math.round((Number(elapsedSec) || 0) * 10) / 10;
-    store.stats[histId] = {
-      elapsedSec: elSec,
-      promptTokens: pt,
-      completionTokens: ct,
-      cachedTokens: cached,
-      hitRate: pt > 0 ? Math.round((cached / pt) * 1000) / 10 : 0,
-      tokPerSec: elSec > 0 && ct > 0 ? Math.round((ct / elSec) * 10) / 10 : 0,
-      createdAt: Date.now(),
-    };
-    persistAiGenStatsStore();
   }
 
   function showConfirmDeleteHistDialog(title, onConfirm) {
@@ -956,13 +953,42 @@
       ? [...course.sessions].filter((s) => (s.status === 2 || s.status === 1) && s.primaryId).sort((a, b) => (a.startTs && b.startTs ? a.startTs - b.startTs : (a.week - b.week) || (a.weekDay - b.weekDay)))
       : [];
     const selSet = new Set((hv.liveIds || []).map(String));
-    const lookup = buildLiveLookupForCourse(course);
+    const histKindList = hv.kind === 'summary' ? (state.aiSummary.history || []) : (state.aiExtract.history || []);
+    const histForSession = (s) => {
+      const ids = [String(s.primaryId), ...((s.periods || []).map((p) => String(p.id)))];
+      return histKindList.find((h) => h.courseName === hv.courseName && (h.liveIds || []).some((id) => ids.includes(String(id))));
+    };
+    const lookup = xrhShareLookup(hv,course);
+    const allNotes = [
+      ...(state.aiExtract.history || []).map((h) => ({ kind: 'extract', item: h })),
+      ...(state.aiSummary.history || []).map((h) => ({ kind: 'summary', item: h })),
+    ];
+    const hvIds = new Set((hv.liveIds || []).map(String));
+    let hvPeers = hvIds.size ? allNotes.filter((p) => p.item.courseName === hv.courseName && (p.item.liveIds || []).some((id) => hvIds.has(String(id)))) : [];
+    if (!hvPeers.some((p) => p.kind === hv.kind && String(p.item.id) === String(hv.id))) hvPeers.push({ kind: hv.kind, item: hv });
+    hvPeers.sort((a, b) => (Number(a.item.createdAt || 0) - Number(b.item.createdAt || 0)) || String(a.item.id).localeCompare(String(b.item.id)));
+    const fmtNoteTime = (ms) => {
+      const d = new Date(Number(ms) || 0);
+      if (!Number(ms) || !Number.isFinite(d.getTime())) return '';
+      const p2 = (n) => String(n).padStart(2, '0');
+      return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    };
+    const mixedNoteKinds = new Set(hvPeers.map((p) => p.kind)).size > 1;
+    const noteTabsHtml = hvPeers.length > 1 ? `<div class="xrh-hv-note-tabs" role="tablist" aria-label="同一课次的多份笔记">${hvPeers.map((p, i) => {
+      const active = p.kind === hv.kind && String(p.item.id) === String(hv.id);
+      const tm = fmtNoteTime(p.item.createdAt);
+      const label = `${mixedNoteKinds ? (p.kind === 'summary' ? '总结' : '要点') : '笔记'} ${i + 1}${tm ? ' · ' + tm : ''}`;
+      return `<button type="button" class="xrh-hv-note-tab ${active ? 'is-active' : ''}" role="tab" aria-selected="${active}" data-hv-note-id="${escapeHtml(p.item.id)}" data-hv-note-kind="${p.kind}" title="${escapeHtml(p.item.title || '')}">${escapeHtml(label)}</button>`;
+    }).join('')}</div>` : '';
     const chipsHtml = playable.length === 0
       ? `<div class="xrh-muted" style="font-size:12px;">${hv.liveIds?.length ? `涵盖 ${hv.liveIds.length} 节课次` : '暂无课次信息'}</div>`
       : playable.map((s) => {
           const checked = selSet.has(String(s.primaryId));
+          const target = checked ? null : histForSession(s);
+          const cls = checked ? 'is-checked' : target ? 'is-hist-switchable' : 'is-hist-disabled';
+          const attrs = target ? ` data-hv-lesson="${escapeHtml(s.primaryId)}" role="button" tabindex="0" title="点击切换到该课次的历史记录"` : (checked ? '' : ' title="该课次暂无历史记录"');
           return `
-            <label class="xrh-ai-ses-chip ${checked ? 'is-checked' : ''} ${!checked ? 'is-hist-disabled' : ''}">
+            <label class="xrh-ai-ses-chip ${cls}"${attrs}>
               <input type="checkbox" ${checked ? 'checked' : ''} disabled />
               <span>第${s.week}周 ${escapeHtml(s.weekDayLabel)} ${escapeHtml(s.sectionLabel)}</span>
             </label>`;
@@ -980,12 +1006,17 @@
                     <span class="xrh-hm-badge ${isExtract ? 'is-blue' : 'is-green'}">${isExtract ? '要点提取' : '归纳总结'}</span>
                     <strong style="font-size:15px;color:#09090b;">${escapeHtml(hv.title || hv.courseName)}</strong>
                   </div>
-                  <div class="xrh-hm-stat" style="margin-top:2px;">${escapeHtml(hv.courseName || '')} · 只读历史记录（与当前生成任务完全隔离）</div>
+                  <div class="xrh-hm-stat" style="margin-top:2px;">${escapeHtml(hv.courseName || '')} · ${hv.shareData ? `分享笔记 · ${hv.shareData.slides.length} 张 PPT` : '只读历史记录（与当前生成任务完全隔离）'}</div>
                 </div>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
                 ${(hv.content || '').includes('[原文') && (hv.liveIds || []).length > 0 ? `<button type="button" class="xrh-btn xrh-btn-primary xrh-btn-sm" id="xrh-hv-resolve">解析跳转时间</button>` : ''}
+                ${hv.returnTab && hv.returnTab !== 'ai_extract' ? `<button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hv-ai="${hv.returnTab}">返回生成页</button>` : ''}
+                <button type="button" class="xrh-btn xrh-btn-primary xrh-btn-sm" data-hv-ai="ai_extract">跳到 AI 总结</button>
+                ${isExtract || xrhNotePptEnabled(hv) || hv.shareData?.slides?.length ? `<button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-hv-ppt">${xrhNotePptEnabled(hv) ? '不附 PPT' : '附上 PPT'}</button>` : ''}
+                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-hv-share">分享总结</button>
                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-hv-saveas">另存为…</button>
+                <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-hv-rename">重命名</button>
               </div>
             </div>
             <div class="xrh-ai-block" style="margin-bottom:0;">
@@ -993,6 +1024,7 @@
               <div class="xrh-ai-ses-grid">${chipsHtml}</div>
             </div>
           </div>
+          ${noteTabsHtml}
           <div class="xrh-ai-card xrh-ai-result md-body">${renderMarkdown(hv.content || '', lookup)}</div>
         </div>
       </div>
@@ -1019,21 +1051,6 @@
         const ungenerated = playable.filter((s) => !genLiveIds.has(String(s.primaryId)));
         const saveDir = dirMap[c.courseName] || '';
 
-        const genRowsHtml = generated.length
-          ? generated.map((h) => `
-              <div class="xrh-hm-row is-done">
-                <div class="xrh-hm-left">
-                  <span class="xrh-hm-badge ${h.kind === 'extract' ? 'is-blue' : 'is-green'}">${h.kind === 'extract' ? '要点提取' : '字幕总结'}</span>
-                  <span class="xrh-hm-title">${escapeHtml(h.title)}</span>
-                </div>
-                <div class="xrh-hm-actions">
-                  <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-view="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">查看</button>
-                  <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-saveas="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">另存为…</button>
-                  <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm xrh-hm-del" data-hm-del="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">删除</button>
-                </div>
-              </div>`).join('')
-          : `<div class="xrh-hm-empty">暂无已生成内容</div>`;
-
         const genExtracts = generated.filter((h) => h.kind === 'extract');
         const genSummaries = generated.filter((h) => h.kind === 'summary');
         const bulkMode = Boolean(state.histBulkMode) && generated.length > 0;
@@ -1052,7 +1069,7 @@
           }
           for (const h of items) {
             const lids = Array.isArray(h.liveIds) ? h.liveIds.map(String) : [];
-            if (lids.length > 1) {
+            if (lids.length > 1 && !h.xrhCustomTitle) {
               for (const lid of lids) {
                 const s = sessionById.get(lid);
                 const sLbl = s ? `第${s.week}周 ${s.weekDayLabel || ''} ${s.sectionLabel || ''}`.trim() : `课时 ${lid}`;
@@ -1066,7 +1083,7 @@
               expanded.push({
                 h,
                 displayTitle: h.title,
-                tagText: lids.length === 1 ? '1 节' : '',
+                 tagText: lids.length > 1 ? `合集 · ${lids.length} 节` : (lids.length === 1 ? '1 节' : ''),
               });
             }
           }
@@ -1089,7 +1106,8 @@
               <div class="xrh-hm-item-title">${escapeHtml(displayTitle)}</div>
               <div class="xrh-hm-item-actions">
                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-view="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">查看</button>
-                <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-saveas="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">另存为…</button>
+                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-saveas="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">另存为…</button>
+                 <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" data-hm-rename="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">重命名</button>
                 <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm xrh-hm-del" data-hm-del="${escapeHtml(h.id)}" data-hm-kind="${h.kind}">删除</button>
               </div>
             </article>`;
@@ -1123,6 +1141,7 @@
                 </div>
               </div>
               <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="xrh-btn xrh-btn-primary xrh-btn-sm" data-hm-share-import="1">导入分享总结</button><button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-share-batch="1">批量导入</button><button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-share-export="1">批量分享</button>
                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-refresh="1">刷新</button>
                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-preview="${escapeHtml(c.key)}">生成预览</button>
                 <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-quota="${escapeHtml(c.key)}">额度预览</button>
@@ -1218,11 +1237,13 @@
       .map((x) => x.html)
       .join('');
 
+    const other = allHist.filter(h => h.shareData && !state.courses.some(c => c.courseName === h.courseName));
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <span class="xrh-hm-stat">共 ${allHist.length} 条历史记录 · 切换至此页会自动从本地重新加载</span>
-        <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-refresh="1">刷新</button>
+        <div style="display:flex;gap:8px;"><button type="button" class="xrh-btn xrh-btn-primary xrh-btn-sm" data-hm-share-import="1">导入分享总结</button><button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-share-batch="1">批量导入</button><button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-share-export="1">批量分享</button><button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-refresh="1">刷新</button></div>
       </div>
+      ${other.length ? `<section class="xrh-sg-card xrh-hm-section"><div class="xrh-sg-course-name">分享笔记（其他课程）</div>${other.map(h=>`<div class="xrh-hm-row"><span>${escapeHtml(h.courseName)} · ${escapeHtml(h.title)}</span><button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" data-hm-kind="${h.kind}" data-hm-view="${escapeHtml(h.id)}">查看</button><button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm xrh-hm-del" data-hm-kind="${h.kind}" data-hm-del="${escapeHtml(h.id)}">删除</button></div>`).join('')}</section>` : ''}
       <div class="xrh-course-grid">${cards || '<div class="xrh-empty"><p class="xrh-empty-title">暂无课程数据</p></div>'}</div>`;
   }
 

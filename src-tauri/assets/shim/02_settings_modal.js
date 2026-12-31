@@ -72,6 +72,7 @@
     };
     let statusMsg = '';
     let statusColor = '#475569';
+    let editingAcctId = null;
 
     try {
       [defaultDir, accountsResp, aiCfg, subCfg] = await Promise.all([
@@ -132,8 +133,20 @@
           accountsResp.accounts.length === 0
             ? `<div class="xrh-set-empty">暂未保存账号</div>`
             : accountsResp.accounts
-                .map(
-                  (a) => `
+                .map((a) =>
+                  editingAcctId === a.id
+                    ? `
+                  <div class="xrh-acct-row is-editing ${a.isActive ? 'is-active' : ''}">
+                    <div class="xrh-acct-info" style="flex:1;min-width:0;margin-right:10px;">
+                      <input id="xrh-acct-edit-input" class="xrh-set-input" type="text" maxlength="64" value="${escapeHtml(a.label)}" placeholder="输入新的用户名 / 备注名" style="height:30px;font-size:12.5px;" />
+                      <div class="xrh-acct-user" style="margin-top:4px;">学号：${escapeHtml(a.username)}（仅修改显示名称，不影响登录与历史数据）</div>
+                    </div>
+                    <div class="xrh-acct-btns">
+                      <button class="xrh-set-btn is-sm is-primary" data-edit-acct-save="${escapeHtml(a.id)}" type="button">保存</button>
+                      <button class="xrh-set-btn is-sm" data-edit-acct-cancel type="button">取消</button>
+                    </div>
+                  </div>`
+                    : `
                   <div class="xrh-acct-row ${a.isActive ? 'is-active' : ''}">
                     <div class="xrh-acct-info">
                       <div class="xrh-acct-name">
@@ -143,6 +156,7 @@
                       <div class="xrh-acct-user">${escapeHtml(a.username)}</div>
                     </div>
                     <div class="xrh-acct-btns">
+                      <button class="xrh-set-btn is-sm" data-edit-acct="${escapeHtml(a.id)}" type="button">编辑</button>
                       ${
                         a.isActive
                           ? `<button class="xrh-set-btn is-sm" data-relogin-acct="${escapeHtml(a.id)}" type="button">重新登录</button>`
@@ -559,6 +573,57 @@
             <div style="font-size:12px;color:#52525b;">微信扫码赞赏 · 点击二维码可放大查看</div>
           </div>
         `;
+      } else if (activeTab === 'appearance') {
+        const ap = readAppearance();
+        const isDark = readTheme() === 'dark';
+        const barOpts = [
+          ['#d97706', '暖金（默认）'],
+          ['#3b82f6', '雾蓝'],
+          ['#8b5cf6', '淡紫'],
+          ['#8a8d93', '中性灰'],
+          ['#0d9488', '青绿'],
+        ];
+        contentHtml = `
+          <h3 class="xrh-set-h">外观与深色模式</h3>
+          <p class="xrh-set-p">深色模式默认采用柔和低亮度配色；下面的参数只影响深色模式，拖动即时生效并自动保存。</p>
+          <div class="xrh-set-card" style="margin-bottom:12px;">
+            <div class="xrh-set-card-row">
+              <div>
+                <div class="xrh-set-card-title">显示模式</div>
+                <div class="xrh-set-card-desc">也可以点击窗口右上角的太阳按钮快速切换</div>
+              </div>
+              <button id="xrh-ap-mode" class="xrh-set-btn ${isDark ? 'is-primary' : ''}" type="button">${isDark ? '当前：深色模式' : '当前：浅色模式'}</button>
+            </div>
+          </div>
+          <div class="xrh-set-card">
+            <div class="xrh-set-card-title" style="margin-bottom:6px;">深色模式参数</div>
+            <div class="xrh-ap-row">
+              <span>界面亮度 <b id="xrh-ap-b-val">${ap.b.toFixed(2)}</b></span>
+              <input id="xrh-ap-b" type="range" min="0.85" max="1" step="0.01" value="${ap.b}" />
+            </div>
+            <div class="xrh-ap-row">
+              <span>对比度 <b id="xrh-ap-c-val">${ap.c.toFixed(2)}</b></span>
+              <input id="xrh-ap-c" type="range" min="0.85" max="1" step="0.01" value="${ap.c}" />
+            </div>
+            <div class="xrh-ap-row">
+              <span>饱和度 <b id="xrh-ap-s-val">${ap.s.toFixed(2)}</b></span>
+              <input id="xrh-ap-s" type="range" min="0.8" max="1" step="0.02" value="${ap.s}" />
+            </div>
+            <div class="xrh-ap-row">
+              <span>背景底色</span>
+              <input id="xrh-ap-bg" type="color" value="${ap.bg}" />
+            </div>
+            <div class="xrh-ap-row">
+              <span>进度条颜色</span>
+              <select id="xrh-ap-bar" class="xrh-set-input" style="height:32px;width:150px;">
+                ${barOpts.map(([v, t]) => `<option value="${v}" ${ap.bar === v ? 'selected' : ''}>${t}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="xrh-set-actions-inline">
+            <button id="xrh-ap-reset" class="xrh-set-btn" type="button">恢复默认参数</button>
+          </div>
+        `;
       } else if (activeTab === 'logs') {
         const sum = logSummary || { path: '', totalLines: 0, errorCount: 0, summaryText: '正在读取今日日志…' };
         contentHtml = `
@@ -627,6 +692,11 @@
           .xrh-set-card-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
           .xrh-set-card-title { font-size:13px; font-weight:600; color:#09090b; }
           .xrh-set-card-desc { font-size:12px; color:#71717a; margin-top:2px; word-break:break-all; }
+          .xrh-ap-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:7px 0; font-size:12.5px; color:#3f3f46; border-bottom:1px dashed #e4e4e7; }
+          .xrh-ap-row:last-child { border-bottom:none; }
+          .xrh-ap-row b { color:#09090b; font-variant-numeric:tabular-nums; margin-left:4px; }
+          .xrh-ap-row input[type=range] { width:190px; accent-color:#2563eb; }
+          .xrh-ap-row input[type=color] { width:36px; height:26px; padding:0; border:1px solid #d4d4d8; border-radius:6px; background:#fff; cursor:pointer; }
           .xrh-log-pre { margin:10px 0 0; max-height:175px; overflow:auto; padding:10px 12px; border-radius:8px; border:1px solid #e4e4e7; background:#0f172a; color:#e2e8f0; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; line-height:1.5; white-space:pre-wrap; word-break:break-all; }
           .xrh-set-actions-inline { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
           .xrh-set-divider { height:1px; background:#f4f4f5; margin:16px 0 12px; }
@@ -653,6 +723,7 @@
             <div class="xrh-set-nav-title">设置</div>
             <button class="xrh-set-tab ${activeTab === 'storage' ? 'is-active' : ''}" data-set-tab="storage" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>存储位置</button>
             <button class="xrh-set-tab ${activeTab === 'accounts' ? 'is-active' : ''}" data-set-tab="accounts" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>账号与自动登录</button>
+            <button class="xrh-set-tab ${activeTab === 'appearance' ? 'is-active' : ''}" data-set-tab="appearance" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>外观与深色</button>
             <button class="xrh-set-tab ${activeTab === 'subtitle' ? 'is-active' : ''}" data-set-tab="subtitle" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>字幕生成</button>
             <button class="xrh-set-tab ${activeTab === 'ai' ? 'is-active' : ''}" data-set-tab="ai" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>AI 模型配置</button>
             <button class="xrh-set-tab ${activeTab === 'usage' ? 'is-active' : ''}" data-set-tab="usage" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>用量统计</button>
@@ -975,8 +1046,68 @@
         });
       });
 
+      modal.querySelectorAll('[data-edit-acct]').forEach((b) => {
+        b.addEventListener('click', () => {
+          editingAcctId = b.dataset.editAcct;
+          statusMsg = '';
+          renderPanel();
+          const inp = modal.querySelector('#xrh-acct-edit-input');
+          if (inp) {
+            inp.focus();
+            inp.select();
+          }
+        });
+      });
+
+      const commitAcctRename = async (id) => {
+        const inp = modal.querySelector('#xrh-acct-edit-input');
+        const nextLabel = (inp?.value || '').trim();
+        if (!nextLabel) {
+          setMsg('用户名不能为空', '#b91c1c');
+          inp?.focus();
+          return;
+        }
+        try {
+          accountsResp = await invoke('rename_account', { id, label: nextLabel });
+          editingAcctId = null;
+          statusMsg = `已更新用户名：${nextLabel}`;
+          statusColor = '#166534';
+          window.dispatchEvent(new CustomEvent('xrh-accounts-changed'));
+          renderPanel();
+        } catch (err) {
+          setMsg(`修改失败：${err}`, '#b91c1c');
+        }
+      };
+
+      modal.querySelectorAll('[data-edit-acct-save]').forEach((b) => {
+        b.addEventListener('click', () => commitAcctRename(b.dataset.editAcctSave));
+      });
+
+      modal.querySelectorAll('[data-edit-acct-cancel]').forEach((b) => {
+        b.addEventListener('click', () => {
+          editingAcctId = null;
+          statusMsg = '';
+          renderPanel();
+        });
+      });
+
+      modal.querySelector('#xrh-acct-edit-input')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          commitAcctRename(editingAcctId);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          editingAcctId = null;
+          statusMsg = '';
+          renderPanel();
+        }
+      });
+
       modal.querySelectorAll('[data-del-acct]').forEach((b) => {
         b.addEventListener('click', async () => {
+          if (editingAcctId === b.dataset.delAcct) editingAcctId = null;
           accountsResp = await invoke('delete_account', { id: b.dataset.delAcct });
           statusMsg = '已删除该账号';
           statusColor = '#475569';
@@ -1294,6 +1425,46 @@
           if (typeof unlisten === 'function') unlisten();
           renderPanel();
         }
+      });
+      // Appearance bindings
+      modal.querySelector('#xrh-ap-mode')?.addEventListener('click', () => {
+        const next = readTheme() === 'dark' ? 'light' : 'dark';
+        setTheme(next);
+        statusMsg = next === 'dark' ? '已切换到深色模式' : '已切换到浅色模式';
+        statusColor = '#059669';
+        renderPanel();
+      });
+      const bindApNum = (id, key, valId) => {
+        const el = modal.querySelector('#' + id);
+        const out = modal.querySelector('#' + valId);
+        el?.addEventListener('input', () => {
+          const cfg = readAppearance();
+          cfg[key] = Number(el.value);
+          saveAppearance(cfg);
+          applyAppearance();
+          if (out) out.textContent = Number(cfg[key]).toFixed(2);
+        });
+      };
+      bindApNum('xrh-ap-b', 'b', 'xrh-ap-b-val');
+      bindApNum('xrh-ap-c', 'c', 'xrh-ap-c-val');
+      bindApNum('xrh-ap-s', 's', 'xrh-ap-s-val');
+      modal.querySelector('#xrh-ap-bg')?.addEventListener('input', (e) => {
+        const cfg = readAppearance();
+        cfg.bg = e.target.value;
+        saveAppearance(cfg);
+        applyAppearance();
+      });
+      modal.querySelector('#xrh-ap-bar')?.addEventListener('change', (e) => {
+        const cfg = readAppearance();
+        cfg.bar = e.target.value;
+        saveAppearance(cfg);
+        applyAppearance();
+      });
+      modal.querySelector('#xrh-ap-reset')?.addEventListener('click', () => {
+        resetAppearance();
+        statusMsg = '已恢复默认深色参数';
+        statusColor = '#059669';
+        renderPanel();
       });
       if (activeTab === 'subtitle' && !hwInfo && !hwLoading && subCfg.mode !== 'cloud') {
         hwLoading = true;

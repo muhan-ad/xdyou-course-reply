@@ -183,6 +183,21 @@ fn save_ai_history(
 }
 
 #[tauri::command]
+fn rename_ai_history(id: String, title: String, account_key: Option<String>) -> Result<AiHistoryItem, String> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 512 {
+        return Err("历史记录名称不能为空或超过 512 字".to_string());
+    }
+    let ak = active_account_key(account_key);
+    let (mut items, _) = read_ai_history_checked(&ak)?;
+    let item = items.iter_mut().find(|i| i.id == id).ok_or_else(|| "没有找到历史记录".to_string())?;
+    item.title = title.to_string();
+    let updated = item.clone();
+    write_ai_history(&ak, &items)?;
+    Ok(updated)
+}
+
+#[tauri::command]
 fn delete_ai_history(id: String, account_key: Option<String>) -> Result<(), String> {
     let ak = active_account_key(account_key);
     let (mut items, _skipped) = read_ai_history_checked(&ak)?;

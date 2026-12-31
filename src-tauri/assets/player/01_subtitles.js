@@ -182,7 +182,7 @@
   function downloadTextFile(filename, content, mimeType) {
     const invoke = getInvoke();
     if (invoke) {
-      invoke('save_text_file', { filename, content, customPick: false })
+      xrhSaveTextUnique({ filename, content, customPick: false })
         .then((res) => { if (res?.ok && res.message) showToast(res.message); })
         .catch(() => fallbackDownload(filename, content, mimeType));
       return;
@@ -530,6 +530,112 @@
         state.searchQuery = e.target.value;
         updateCueListOnly();
       });
+    }
+  }
+
+
+  // 另存为时弹出文件名输入框，允许自定义文件名
+  function xrhPromptFileName(defaultName) {
+    return new Promise((resolve) => {
+      const safe = String(defaultName || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      const back = document.createElement('div');
+      back.className = 'xrh-alert-backdrop';
+      back.style.cssText = 'position:fixed;inset:0;z-index:2147483645;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:20px;';
+      const box = document.createElement('div');
+      box.style.cssText = 'width:min(460px,92vw);background:#fff;border:1px solid #e4e4e7;border-radius:14px;padding:20px 22px;color:#09090b;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;';
+      box.innerHTML = `
+        <div style="font-size:16px;font-weight:600;margin-bottom:4px;">另存为</div>
+        <div style="font-size:12px;color:#71717a;margin-bottom:12px;">自定义文件名，下一步选择保存文件夹；重名会自动加 (1)、(2) 不覆盖原文件。</div>
+        <input id="xrh-save-name-input" type="text" value="${safe}" style="width:100%;height:36px;padding:0 11px;border:1px solid #d4d4d8;border-radius:8px;font-size:13px;color:#09090b;background:#fff;outline:none;box-sizing:border-box;" />
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+          <button id="xrh-save-name-cancel" type="button" style="height:34px;padding:0 14px;border-radius:8px;border:1px solid #e4e4e7;background:#fff;color:#09090b;font-size:12.5px;cursor:pointer;">取消</button>
+          <button id="xrh-save-name-ok" type="button" style="height:34px;padding:0 14px;border-radius:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;">选择文件夹并保存</button>
+        </div>`;
+      back.appendChild(box);
+      document.body.appendChild(back);
+      const input = box.querySelector('#xrh-save-name-input');
+      const finish = (val) => {
+        back.remove();
+        document.removeEventListener('keydown', onKey, true);
+        resolve(val);
+      };
+      const submit = () => {
+        let v = (input.value || '').trim();
+        if (!v) { input.focus(); return; }
+        v = v.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim();
+        finish(v);
+      };
+      const onKey = (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+        else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      };
+      document.addEventListener('keydown', onKey, true);
+      box.querySelector('#xrh-save-name-ok').addEventListener('click', submit);
+      box.querySelector('#xrh-save-name-cancel').addEventListener('click', () => finish(null));
+      back.addEventListener('click', (e) => { if (e.target === back) finish(null); });
+      setTimeout(() => {
+        try {
+          input.focus();
+          const dot = input.value.lastIndexOf('.');
+          input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+        } catch {}
+      }, 30);
+    });
+  }
+
+  // 保存文本文件：重名时自动追加 (1)/(2)…，不覆盖已有文件
+  async function xrhSaveTextUnique(opts) {
+    const invoke = getInvoke();
+    if (!invoke) return { ok: false, error: 'Tauri IPC 未就绪' };
+    let filename = String(opts?.filename || '未命名.txt');
+    const content = opts?.content ?? '';
+    let targetDir = String(opts?.dir || '').trim();
+    let restoreDir = null;
+    if (opts?.customPick) {
+      const customName = await xrhPromptFileName(filename);
+      if (!customName) return { ok: false, error: 'cancelled' };
+      filename = customName;
+      try { restoreDir = await invoke('get_default_save_dir'); } catch { restoreDir = ''; }
+      let picked = null;
+      try { picked = await invoke('pick_default_save_dir'); } catch {}
+      if (!picked) return { ok: false, error: 'cancelled' };
+      targetDir = String(picked).trim();
+    } else if (!targetDir) {
+      try { targetDir = String((await invoke('get_default_save_dir')) || '').trim(); } catch {}
+    }
+    const notExists = async (full) => {
+      try {
+        await invoke('read_image_data_url', { path: full });
+        return false;
+      } catch (err) {
+        return String(err || '').includes('图片不存在');
+      }
+    };
+    const pickUnique = async (dir) => {
+      const dot = filename.lastIndexOf('.');
+      const base = dot > 0 ? filename.slice(0, dot) : filename;
+      const ext = dot > 0 ? filename.slice(dot) : '';
+      const sep = /[\\/]$/.test(dir) ? '' : '\\';
+      for (let i = 0; i < 100; i++) {
+        const name = i === 0 ? filename : `${base} (${i})${ext}`;
+        if (await notExists(dir + sep + name)) return name;
+      }
+      return `${base}_${Date.now()}${ext}`;
+    };
+    try {
+      if (targetDir) {
+        const uniqueName = await pickUnique(targetDir);
+        return await invoke('save_text_file', { dir: targetDir, filename: uniqueName, content, customPick: false });
+      }
+      const dot = filename.lastIndexOf('.');
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      const alt = (dot > 0 ? filename.slice(0, dot) : filename) + '_' + stamp + (dot > 0 ? filename.slice(dot) : '');
+      return await invoke('save_text_file', { filename: alt, content, customPick: false });
+    } finally {
+      if (opts?.customPick && restoreDir !== null) {
+        try { await invoke('set_default_save_dir', { dir: restoreDir || '' }); } catch {}
+      }
     }
   }
 

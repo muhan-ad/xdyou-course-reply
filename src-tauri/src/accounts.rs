@@ -107,15 +107,17 @@ fn save_account(
     let encrypted_password = dpapi_protect(&password)?;
     let mut store = load_accounts_store();
     let id = sanitize_key(&uname);
-    let lbl = label
+    let explicit_label = label
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| uname.clone());
+        .filter(|s| !s.is_empty());
 
     if let Some(existing) = store.accounts.iter_mut().find(|a| a.id == id || a.username == uname) {
-        existing.label = lbl;
+        if let Some(lbl) = explicit_label {
+            existing.label = lbl;
+        }
         existing.encrypted_password = encrypted_password;
     } else {
+        let lbl = explicit_label.unwrap_or_else(|| uname.clone());
         store.accounts.push(StoredAccount {
             id: id.clone(),
             label: lbl,
@@ -126,6 +128,26 @@ fn save_account(
     if set_active.unwrap_or(true) || store.active_id.is_none() {
         store.active_id = Some(id);
     }
+    save_accounts_store(&store)?;
+    Ok(list_accounts())
+}
+
+#[tauri::command]
+fn rename_account(id: String, label: String) -> Result<AccountsListResponse, String> {
+    let lbl = label.trim().to_string();
+    if lbl.is_empty() {
+        return Err("用户名不能为空".to_string());
+    }
+    if lbl.chars().count() > 64 {
+        return Err("用户名长度不能超过 64 个字符".to_string());
+    }
+    let mut store = load_accounts_store();
+    let existing = store
+        .accounts
+        .iter_mut()
+        .find(|a| a.id == id)
+        .ok_or_else(|| "未找到指定账号".to_string())?;
+    existing.label = lbl;
     save_accounts_store(&store)?;
     Ok(list_accounts())
 }

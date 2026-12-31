@@ -306,7 +306,7 @@
 
         if (invoke && saveDir) {
           try {
-            const res = await invoke('save_text_file', { dir: saveDir, filename, content: md, customPick: false });
+            const res = await xrhSaveTextUnique({ dir: saveDir, filename, content: md, customPick: false });
             if (res && res.ok) showToast(res.message || `已保存至：${saveDir}\\${filename}`, 'success');
             else showToast(`保存失败：${res?.error || '未知错误'}`, 'error');
           } catch {
@@ -397,4 +397,3 @@
     state.notice = `「${course.courseName}」字幕已导出：${withSub.length}/${targets.length} 节含官方字幕`;
     render();
   }
-

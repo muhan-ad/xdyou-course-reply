@@ -37,7 +37,9 @@
       const username = (userInput.value || '').trim();
       const password = passInput.value || '';
       if (remember && username && password) {
-        localStorage.setItem('xrh_pending_login_creds', JSON.stringify({ remember, username, password }));
+        // localStorage 按域名隔离：SSO 页写入的 pending 凭据回课表页读不到，
+        // 因此直接调用 Rust 的 save_account（DPAPI 加密）持久化，自动续登/切号才能生效
+        getInvoke()?.('save_account', { username, password, label: null, setActive: true }).catch(() => {});
       } else {
         localStorage.removeItem('xrh_pending_login_creds');
       }
@@ -60,7 +62,8 @@
     const href = window.location.href;
     const bodyText = (document.body?.innerText || '').trim();
 
-    if (href.includes('newesxidian.chaoxing.com') && !href.includes('/frontLive/studentSelectCourse1')) {
+    // 课表页与播放页（newes.chaoxing.com）登录失效时都会返回“请先登录”，统一处理；排除 SSO 跳转链路自身。
+    if (!href.includes('ids.xidian.edu.cn') && !href.includes('xdspoc') && !href.includes('/frontLive/studentSelectCourse1')) {
       if (!document.getElementById('semesterList') && (bodyText.includes('请先登录') || bodyText.includes('未登录') || bodyText.includes('登录已失效') || bodyText.includes('会话已过期'))) {
         const lastJump = Number(sessionStorage.getItem('xrh_last_login_jump') || '0');
         if (Date.now() - lastJump > 4000) {

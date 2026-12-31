@@ -1,21 +1,31 @@
 # 西电课程回放中心 (Xidian Replay Hub)
 
-基于 **Tauri v2 + Rust + 原生 JS + Python** 构建的轻量级 Windows 桌面端课程回放增强工具，适配西电智课平台。
+西电智课平台：下载回放，字幕下载，归纳课程重点，提取ppt，下载课程音频
 
 ## 主要功能
 
-- **课程回放与多屏播放**：查看全部课程回放，支持多倍速、目录样式优化、双/三屏同步切换（含缩放/平移）、多线程视频下载（带屏幕预览）与字幕下载。
-- **AI 总结与要点提取**：根据字幕内容后台并发提取考试重点、课程要求与知识点总结，支持原文回溯跳转时间戳；兼容 OpenAI 协议接口，并支持导出 `.zip` 任务包交由外部 AI 处理后导入。
-- **PPT 提取管理系统**：后台抽帧提取视频 PPT（含防跳变与内嵌视频段抑制），支持并发识图 AI 辅助筛选与外部 AI 筛选包导入导出，自动导出高清 PDF。
-- **字幕生成**：增量扫描缺失字幕，支持调用本地 `faster-whisper`（CPU / CUDA 12）或云端接口批量生成、原地重试与 `.xrhsub` 分享包导入导出。
-- **多账号与数据安全**：支持多账号 DPAPI 加密保存与自动登录、用量统计与峰谷计价、一键 `.zip` 备份/恢复。
+- **课程回放与多屏播放**：查看全部课程回放，支持多倍速、目录样式优化、多线程视频下载与字幕下载。
+- **AI 总结与要点提取**：根据字幕内容后台并发提取考试重点、课程要求与知识点总结，支持原文回溯跳转时间戳；支持导出 `.zip` 任务包交由外部 AI 处理后导入。
+- **PPT 提取管理系统**：后台抽帧提取视频 PPT，支持并发识图 AI 辅助筛选，自动导出高清 PDF。（效果可能参差不齐的，待调整）
+- **字幕生成**：扫描缺失字幕，支持调用本地字幕生成工具或云端接口批量生成、原地重试与分享包的导入导出。
+- **音频导出**: 注意，西电回放平台只有25-26学年第二学期起的课程有字幕，并且回放的可查看范围是一年内，也就是大三的时候就看不了大一的课程回放了，借学长的账号下载字幕的时候需要算好时间点。
+- **多账号与数据安全**：多账号登录管理，可以用别人的账号，下载别人的课程。
+- **关于音频导出**: 这个功能是为了方便大家通过音频得到字幕的，导出的音频你可以自己想办法处理，受限于平台的机制，我暂时做不到兼顾效率的情况下单独导出音频，只能通过先下载视频再分离音频的方式导出。
+
+## 功能预览
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/e0c0bd85-6e98-461a-aa03-4f4ce03eb360" />
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/26b8cac6-3ecb-4b87-847e-e634cc085a84" />
+<img width="2040" height="1290" alt="粘贴图片_1798696374_ead1cf_打码" src="https://github.com/user-attachments/assets/ba20df5e-ed6f-453f-a847-88867209d48c" />
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/8edfebda-c8d1-4042-9c18-6f1733275cc0" />
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/414c5a3a-c50b-485a-a0e1-6438af1533e4" />
+
 
 ## 技术栈
 
-- **桌面壳**：Tauri v2（复用 Windows WebView2）
-- **后端**：Rust（`tauri`, `serde`, `serde_json`, `ureq`, `rfd`）
-- **前端**：零打包器原生 HTML/CSS/JS（编译期 `include_str!` 直嵌）
-- **工具链**：Python（`extract_ppt.py`、`transcribe_subtitle.py`）+ `ffmpeg`
+- **桌面壳**：Tauri 
+- **后端**：Rust
+- **前端**：HTML/CSS/JS
+- **工具链**：Python
 
 ## 本地构建
 
