@@ -11,6 +11,15 @@
 - **音频导出**: 注意，西电回放平台只有25-26学年第二学期起的课程有字幕，并且回放的可查看范围是一年内，也就是大三的时候就看不了大一的课程回放了，借学长的账号下载字幕的时候需要算好时间点。
 - **多账号与数据安全**：多账号登录管理，可以用别人的账号，下载别人的课程。
 - **关于音频导出**: 这个功能是为了方便大家通过音频得到字幕的，导出的音频你可以自己想办法处理，受限于平台的机制，我暂时做不到兼顾效率的情况下单独导出音频，只能通过先下载视频再分离音频的方式导出。
+
+## 功能预览
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/e0c0bd85-6e98-461a-aa03-4f4ce03eb360" />
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/26b8cac6-3ecb-4b87-847e-e634cc085a84" />
+<img width="2040" height="1290" alt="粘贴图片_1798696374_ead1cf_打码" src="https://github.com/user-attachments/assets/ba20df5e-ed6f-453f-a847-88867209d48c" />
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/8edfebda-c8d1-4042-9c18-6f1733275cc0" />
+<img width="2040" height="1290" alt="image" src="https://github.com/user-attachments/assets/414c5a3a-c50b-485a-a0e1-6438af1533e4" />
+
+
 ## 技术栈
 
 - **桌面壳**：Tauri 
