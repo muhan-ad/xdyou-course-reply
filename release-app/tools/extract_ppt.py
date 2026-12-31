@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+from contextlib import contextmanager
+from urllib.parse import urlsplit, parse_qsl, urlencode
 import json
 import os
 import re
@@ -25,6 +28,21 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Tuple
+
+# When the portable desktop app starts Python with redirected progress output,
+# hide only its private console. Never hide a shared/interactive terminal.
+if os.name == "nt" and "--json-progress" in sys.argv and not sys.stdout.isatty():
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        kernel.GetConsoleWindow.restype = ctypes.c_void_p
+        processes = (ctypes.c_ulong * 2)()
+        if kernel.GetConsoleProcessList(processes, 2) == 1:
+            hwnd = kernel.GetConsoleWindow()
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(ctypes.c_void_p(hwnd), 0)
+    except Exception:
+        pass
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -112,6 +130,7 @@ def _ensure_python_deps() -> None:
     try:
         pip_chk = subprocess.run(
             [sys.executable, "-m", "pip", "--version"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=60,
@@ -120,6 +139,7 @@ def _ensure_python_deps() -> None:
             _deps_log("检测到缺少 pip，正在初始化…", 1.5)
             subprocess.run(
                 [sys.executable, "-m", "ensurepip", "--upgrade"],
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=300,
@@ -145,6 +165,7 @@ def _ensure_python_deps() -> None:
         try:
             proc = subprocess.run(
                 cmd,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -395,14 +416,21 @@ def download_stream_if_url(source: str, temp_dir: Path) -> Tuple[Path, bool]:
 
 def export_pdf(image_paths: List[Path], pdf_path: Path) -> None:
     if not image_paths:
-        return
+        raise RuntimeError("没有可导出的 PPT 图片，请重新提取")
     if img2pdf is not None:
         pdf_bytes = img2pdf.convert([str(p) for p in image_paths])
         pdf_path.write_bytes(pdf_bytes)
         return
     if Image is not None:
+        # Explicitly initialise all encoders: Pillow may have opened only PNGs
+        # before its PDF writer looks up the JPEG encoder.
+        Image.init()
         pil_imgs = [Image.open(p).convert("RGB") for p in image_paths]
-        pil_imgs[0].save(pdf_path, save_all=True, append_images=pil_imgs[1:])
+        try:
+            pil_imgs[0].save(pdf_path, format="PDF", save_all=True, append_images=pil_imgs[1:])
+        finally:
+            for img in pil_imgs:
+                img.close()
         return
     raise RuntimeError("未安装 img2pdf 或 Pillow，无法合成 PDF")
 
@@ -711,7 +739,105 @@ def run_extraction(
     return combined
 
 
+def ppt_source_key(args) -> str:
+    """Identify the actual video, without storing rotating credentials."""
+    raw = args.source
+    u = urlsplit(raw)
+    if u.scheme.lower() in ("http", "https"):
+        ignored = {"auth_key", "token", "access_token", "sign", "signature", "expires", "expire", "timestamp", "ts"}
+        query = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if k.lower() not in ignored)
+        identity = [u.hostname or "", u.port, u.path, urlencode(query)]
+    else:
+        file = Path(raw).resolve()
+        st = file.stat()
+        identity = [str(file), st.st_size, st.st_mtime_ns]
+    return hashlib.sha256(json.dumps([identity, args.fps, args.min_stay, 1], ensure_ascii=False).encode()).hexdigest()
+
+
+@contextmanager
+def ppt_source_lock(parent: Path, key: str):
+    """Prevent duplicate extraction from concurrent AI and manual tasks."""
+    parent.mkdir(parents=True, exist_ok=True)
+    lock_file = parent / (".ppt-" + key + ".lock")
+    with lock_file.open("a+b") as f:
+        f.seek(0, 2)
+        if f.tell() == 0:
+            f.write(b"0")
+            f.flush()
+        f.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def reusable_ppt_manifest(parent: Path, key: str, keep_brief: bool):
+    candidates = []
+    for meta_path in parent.glob("*/source.json"):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta.get("extract_key") != key or not isinstance(meta.get("keep_brief"), bool):
+                continue
+            # A complete set including flash pages can serve the shorter set, not vice versa.
+            if keep_brief and not meta["keep_brief"]:
+                continue
+            manifest = meta_path.parent / "manifest.json"
+            candidates.append((meta["keep_brief"] == keep_brief, manifest.stat().st_mtime, manifest))
+        except (OSError, ValueError, TypeError):
+            continue
+    for _, _, manifest in sorted(candidates, key=lambda t: (t[0], t[1]), reverse=True):
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            slides = data.get("slides", [])
+            if not slides or any(not Path(s["path"]).is_file() or Path(s["path"]).stat().st_size == 0 for s in slides):
+                continue
+            preview = []
+            for slide in slides:
+                # Regenerate only thumbnail, never re-extract the video.
+                thumb = slide.get("thumb")
+                if not thumb:
+                    im = cv2.imdecode(np.frombuffer(Path(slide["path"]).read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+                    if im is None:
+                        raise ValueError("课件原图已损坏")
+                    thumb = make_thumb_data_url(im)
+                preview.append({**slide, "thumb": thumb})
+            return manifest, preview
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return None
+
+
 def mode_preview(args) -> int:
+    session_dir = Path(args.session_dir)
+    session_dir.mkdir(parents=True, exist_ok=True)
+    key = ppt_source_key(args)
+    with ppt_source_lock(session_dir.parent, key):
+        cached = reusable_ppt_manifest(session_dir.parent, key, args.keep_brief)
+        if cached:
+            manifest_path, slides = cached
+            emit("done", 100, f"已复用同一课件，共 {len(slides)} 张候选页", manifest_path=str(manifest_path), slides=slides)
+            return 0
+        return _mode_preview_new(args, key)
+
+
+def _mode_preview_new(args, key: str) -> int:
     session_dir = Path(args.session_dir)
     session_dir.mkdir(parents=True, exist_ok=True)
     slides_dir = session_dir / "slides"
@@ -749,11 +875,19 @@ def mode_preview(args) -> int:
             {
                 "session_dir": str(session_dir),
                 "slides_dir": str(slides_dir),
+                "extract_key": key,
+                "keep_brief": bool(args.keep_brief),
                 "slides": manifest_slides,
             },
             ensure_ascii=False,
             indent=2,
         ),
+        encoding="utf-8",
+    )
+    if not manifest_slides:
+        raise RuntimeError("未提取到课件页面")
+    (session_dir / "source.json").write_text(
+        json.dumps({"extract_key": key, "keep_brief": bool(args.keep_brief)}),
         encoding="utf-8",
     )
     emit(
@@ -766,9 +900,100 @@ def mode_preview(args) -> int:
     return 0
 
 
+def existing_matching_ppt(out_dir: Path, chosen: List[dict]):
+    """Reuse an exported PDF only if all original image bytes and order match."""
+    signature = []
+    for i, slide in enumerate(chosen, 1):
+        src = Path(slide["path"])
+        if not src.is_file():
+            raise RuntimeError("缺少课件原图，请重新提取")
+        name = f"{i:03d}_{format_ts(slide['start_sec'], '-')}_{format_ts(slide['end_sec'], '-')}.png"
+        signature.append((name, hashlib.sha256(src.read_bytes()).digest()))
+    for folder in out_dir.glob("*_slides"):
+        if not folder.is_dir():
+            continue
+        pdf = out_dir / (folder.name[:-7] + ".pdf")
+        try:
+            if not pdf.is_file():
+                continue
+            with pdf.open("rb") as f:
+                if f.read(5) != b"%PDF-":
+                    continue
+            names = sorted(p.name for p in folder.glob("*.png"))
+            if names != [n for n, _ in signature]:
+                continue
+            if all(hashlib.sha256((folder/n).read_bytes()).digest() == digest for n,digest in signature):
+                return pdf
+        except OSError:
+            continue
+    return None
+
+
+def _xrh_find_browser():
+    import shutil
+    cands = [
+        shutil.which("msedge"), shutil.which("chrome"), shutil.which("chromium"),
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ]
+    for c in cands:
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+def _xrh_html_to_pdf(html_path: Path, pdf_path: Path) -> None:
+    import subprocess, tempfile, shutil
+    browser = _xrh_find_browser()
+    if not browser:
+        raise RuntimeError("未找到可用于生成 PDF 的 Edge 或 Chrome")
+    try:
+        if pdf_path.exists():
+            pdf_path.unlink()
+    except OSError:
+        pass
+    profile = tempfile.mkdtemp(prefix="xrh_pdf_")
+    try:
+        url = html_path.resolve().as_uri()
+        base = [browser, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                "--disable-extensions", f"--user-data-dir={profile}",
+                "--no-pdf-header-footer", "--print-to-pdf-no-header",
+                "--virtual-time-budget=6000", f"--print-to-pdf={pdf_path}"]
+        proc = subprocess.run([base[0], "--headless=new"] + base[1:] + [url],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        if not pdf_path.exists() or pdf_path.stat().st_size < 500:
+            proc = subprocess.run([base[0], "--headless"] + base[1:] + [url],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        if not pdf_path.exists() or pdf_path.stat().st_size < 500:
+            err = (proc.stderr or b"").decode("utf-8", "replace")[-300:]
+            raise RuntimeError("生成 PDF 失败" + (": " + err.strip() if err.strip() else ""))
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+
+
 def mode_export(args) -> int:
     manifest_path = Path(args.manifest)
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and data.get("xrh_ai_pdf"):
+        html_path = Path(str(data.get("html_path") or ""))
+        if not html_path.exists():
+            raise RuntimeError("找不到待导出的图文内容文件")
+        out_dir = Path(args.out_dir) if args.out_dir else html_path.parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+        base_name = Path(args.output or data.get("output_name") or "AI图文讲题对照").name
+        if base_name.lower().endswith(".pdf"):
+            base_name = base_name[:-4]
+        pdf_path = out_dir / f"{base_name}.pdf"
+        n = 0
+        while pdf_path.exists():
+            n += 1
+            pdf_path = out_dir / f"{base_name} ({n}).pdf"
+        emit("export", 30, "正在生成图文对照 PDF…")
+        _xrh_html_to_pdf(html_path, pdf_path)
+        emit("done", 100, f"已导出 PDF：{pdf_path}", pdf_path=str(pdf_path), out_dir=str(out_dir), md_path="")
+        return 0
     slides = data.get("slides", [])
     selected_set = set(json.loads(args.selected)) if args.selected else None
     chosen = [s for s in slides if selected_set is None or s["id"] in selected_set]
@@ -779,6 +1004,14 @@ def mode_export(args) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     base_name = Path(args.output or "course_ppt").name
 
+    # Both the AI auto-save and hub export may reuse an exactly identical PDF
+    # in the destination directory; explicit subtitle-note export remains distinct.
+    if not args.vtt:
+        existing_pdf = existing_matching_ppt(out_dir, chosen)
+        if existing_pdf:
+            emit("done", 100, f"已复用现有 PDF（{len(chosen)} 页）", pdf_path=str(existing_pdf), out_dir=str(out_dir), md_path="")
+            return 0
+
     out_slides_dir = out_dir / f"{base_name}_slides"
     out_slides_dir.mkdir(parents=True, exist_ok=True)
 
@@ -786,8 +1019,8 @@ def mode_export(args) -> int:
     final_entries: List[dict] = []
     for idx, s in enumerate(chosen, start=1):
         src = Path(s["path"])
-        if not src.exists():
-            continue
+        if not src.is_file():
+            raise RuntimeError("缺少课件原图，请重新提取")
         new_name = f"{idx:03d}_{format_ts(s['start_sec'], '-')}_{format_ts(s['end_sec'], '-')}.png"
         dst = out_slides_dir / new_name
         dst.write_bytes(src.read_bytes())

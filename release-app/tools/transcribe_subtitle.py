@@ -168,6 +168,7 @@ def run_install_cuda_libs() -> int:
             "https://pypi.tuna.tsinghua.edu.cn/simple",
         ],
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         text=True,
         encoding="utf-8",
         errors="replace",

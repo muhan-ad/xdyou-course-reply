@@ -1,6 +1,6 @@
 [package]
 name = "xidian-replay-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "西电课程回放中心桌面版"
 edition = "2021"
 

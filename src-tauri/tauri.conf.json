@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "西电课程回放中心",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.xidian.replayhub",
   "build": {
     "frontendDist": "../dist"
@@ -23,6 +23,7 @@
     "resources": {
       "../tools/extract_ppt.py": "tools/extract_ppt.py",
       "../tools/transcribe_subtitle.py": "tools/transcribe_subtitle.py",
+      "../tools/python_console_bridge.cs": "tools/python_console_bridge.cs",
       "../tools/requirements.txt": "tools/requirements.txt"
     },
     "windows": {
