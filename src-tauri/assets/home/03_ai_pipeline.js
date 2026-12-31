@@ -1149,11 +1149,17 @@
     } catch {}
 
     const targets = [];
+    const seenVidIds = new Set();
     for (const s of course.sessions) {
       if (s.status !== 2) continue;
       for (const p of getSessionPlayablePeriods(s)) {
+        const lid = String(p.id);
+        const disp = `第${s.week}周 ${WEEKDAY_NAMES[s.weekDay] || ''} ${p.jie ? `第${p.jie}节` : s.sectionLabel || ''}`.trim();
+        if (seenVidIds.has(lid) || seenVidIds.has(`d:${disp}`)) continue;
+        seenVidIds.add(lid);
+        seenVidIds.add(`d:${disp}`);
         const t = `第${s.week}周_${WEEKDAY_NAMES[s.weekDay] || ''}${p.jie ? `_第${p.jie}节` : ''}`;
-        targets.push({ liveId: String(p.id), label: t, display: `第${s.week}周 ${WEEKDAY_NAMES[s.weekDay] || ''} ${p.jie ? `第${p.jie}节` : s.sectionLabel || ''}`.trim() });
+        targets.push({ liveId: lid, label: t, display: disp });
       }
     }
     if (targets.length === 0) {
@@ -1237,8 +1243,8 @@
             }
           }
           if (!dlStatus.running && dlStatus.finishedAtMs) {
-            if (dlStatus.cancelled) showToast('已取消视频下载', 'info');
-            else if (dlStatus.savedFiles?.length > 0) showToast(`已下载 ${dlStatus.savedFiles.length} 个视频文件`, 'success');
+            if (dlStatus.cancelled) showToast('已取消下载', 'info');
+            else if (dlStatus.savedFiles?.length > 0) showToast(`已导出 ${dlStatus.savedFiles.length} 个文件`, 'success');
             if (dlStatus.errors?.length > 0) showToast(dlStatus.errors[0], 'error');
           }
         });
@@ -1246,6 +1252,7 @@
     }
 
     const renderModal = () => {
+      const prevGridScroll = back.querySelector('#xrh-vd-grid')?.scrollTop || 0;
       back.innerHTML = `
         <div class="xrh-alert-dialog" style="width:min(700px,92vw);max-height:86vh;display:flex;flex-direction:column;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -1287,7 +1294,7 @@
               <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" id="xrh-vd-none">清空</button>
             </div>
           </div>
-          <div style="flex:1;overflow-y:auto;max-height:230px;display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;padding:4px 2px;border:1px solid #e4e4e7;border-radius:8px;background:#fafafa;">
+          <div id="xrh-vd-grid" style="flex:1;overflow-y:auto;max-height:230px;display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;padding:4px 2px;border:1px solid #e4e4e7;border-radius:8px;background:#fafafa;">
             ${targets.map((t) => `<label class="xrh-ai-ses-chip ${selectedIds.has(t.liveId) ? 'is-checked' : ''}" style="font-size:12px;"><input type="checkbox" data-vd-id="${escapeHtml(t.liveId)}" ${selectedIds.has(t.liveId) ? 'checked' : ''} /><span>${escapeHtml(t.display)}</span></label>`).join('')}
           </div>
           ${
@@ -1305,6 +1312,10 @@
         </div>`;
 
       back.querySelector('#xrh-vd-close')?.addEventListener('click', () => back.remove());
+      if (prevGridScroll > 0) {
+        const gEl = back.querySelector('#xrh-vd-grid');
+        if (gEl) gEl.scrollTop = prevGridScroll;
+      }
       back.querySelector('#xrh-vd-pv-open')?.addEventListener('click', () => loadPreviewUrls([...selectedIds][0] || targets[0].liveId));
       back.querySelector('#xrh-vd-pv-refresh')?.addEventListener('click', () => loadPreviewUrls([...selectedIds][0] || pvLiveId || targets[0].liveId));
       back.querySelector('#xrh-vd-pv-close')?.addEventListener('click', () => { pvOpen = false; renderModal(); });
@@ -1360,6 +1371,185 @@
             items: pickedTargets,
           });
           showToast(`已启动后台视频下载（共 ${pickedTargets.length} 个小节，切换页面不中断）`, 'info');
+          renderModal();
+        } catch (err) {
+          showToast(String(err), 'error');
+        }
+      });
+    };
+
+    back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+    renderModal();
+  }
+
+  // ==================== Standalone Audio Track Export Modal (Lossless .m4a copy) ====================
+  let bgAudUnlisten = null;
+  async function openHomeAudioExportModal(course) {
+    if (!course) return;
+    document.getElementById('xrh-home-dl-aud-modal')?.remove();
+    const invoke = getInvoke();
+    if (!invoke) return;
+
+    let [saveDir, ffInfo, dlStatus] = await Promise.all([
+      invoke('get_default_save_dir').catch(() => ''),
+      invoke('check_ffmpeg_status').catch(() => ({ installed: false, path: '' })),
+      invoke('get_bg_video_download_status').catch(() => ({ running: false })),
+    ]);
+
+    const targets = [];
+    const seenAudIds = new Set();
+    for (const s of course.sessions || []) {
+      if (s.status !== 2) continue;
+      const plist = Array.isArray(s.periods) && s.periods.length > 0
+        ? s.periods
+        : (s.primaryId ? [{ id: s.primaryId, jie: s.primaryJie }] : []);
+      for (const p of plist) {
+        if (!p.id) continue;
+        const lid = String(p.id);
+        const disp = `第${s.week}周 ${s.weekDayLabel || ''} 第${p.jie || ''}节`;
+        if (seenAudIds.has(lid) || seenAudIds.has(`d:${disp}`)) continue;
+        seenAudIds.add(lid);
+        seenAudIds.add(`d:${disp}`);
+        targets.push({
+          liveId: lid,
+          label: `第${s.week}周_${s.weekDayLabel || ''}_第${p.jie || ''}节`,
+          display: disp,
+        });
+      }
+    }
+    if (targets.length === 0) {
+      showToast(`「${course.courseName}」暂无可提取音轨的回放`, 'error');
+      return;
+    }
+
+    let selectedIds = new Set([targets[0].liveId]);
+    let includeSub = false;
+
+    const back = document.createElement('div');
+    back.id = 'xrh-home-dl-aud-modal';
+    back.className = 'xrh-alert-backdrop';
+    document.body.appendChild(back);
+
+    const listen = window.__TAURI__?.event?.listen;
+    if (listen && !bgAudUnlisten) {
+      try {
+        bgAudUnlisten = await listen('bg-dl-status', (ev) => {
+          const prevRunning = Boolean(dlStatus.running);
+          dlStatus = ev?.payload || dlStatus;
+          if (document.getElementById('xrh-home-dl-aud-modal')) {
+            const pText = back.querySelector('#xrh-ad-progress-text');
+            const pFill = back.querySelector('#xrh-ad-progress-fill');
+            if (prevRunning === Boolean(dlStatus.running) && dlStatus.running && pText && pFill) {
+              pText.textContent = `(${dlStatus.done || 0}/${dlStatus.total || 0}) ${dlStatus.stage || '正在提取音轨…'}`;
+              pFill.style.width = `${Math.min(100, dlStatus.pct || 0)}%`;
+            } else {
+              renderModal();
+            }
+          }
+          if (!bgDlUnlisten && !dlStatus.running && dlStatus.finishedAtMs) {
+            if (dlStatus.cancelled) showToast('已取消音频导出', 'info');
+            else if (dlStatus.savedFiles?.length > 0) showToast(`已导出 ${dlStatus.savedFiles.length} 个音频文件`, 'success');
+            if (dlStatus.errors?.length > 0) showToast(dlStatus.errors[0], 'error');
+          }
+        });
+      } catch {}
+    }
+
+    const renderModal = () => {
+      const prevAudScroll = back.querySelector('#xrh-ad-grid')?.scrollTop || 0;
+      back.innerHTML = `
+        <div class="xrh-alert-dialog" style="width:min(680px,92vw);max-height:86vh;display:flex;flex-direction:column;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="xrh-alert-title" style="margin:0;">导出音频 · ${escapeHtml(course.courseName)}</div>
+              <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:500;">无损直拷原音轨 .m4a</span>
+            </div>
+            <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" id="xrh-ad-close">关闭</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;font-size:12px;color:#52525b;">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="xrh-ad-sub" ${includeSub ? 'checked' : ''} /> 同时导出同名字幕 .vtt</label>
+            <div style="display:inline-flex;align-items:center;gap:6px;">
+              <span>${ffInfo.installed ? 'ffmpeg 已就绪（零重编码直拷）' : '需安装 ffmpeg 才能提取音轨'}</span>
+              ${!ffInfo.installed ? `<button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-ad-ff-install">一键安装 ffmpeg</button>` : ''}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+            <input class="xrh-search" style="flex:1;height:32px;font-size:12px;" readonly value="${escapeHtml(saveDir || '使用默认下载目录')}" />
+            <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-ad-pick-dir">更改位置…</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;">
+            <span>选择小节（已选 ${selectedIds.size} / ${targets.length}）</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" id="xrh-ad-all">全选</button>
+              <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" id="xrh-ad-none">清空</button>
+            </div>
+          </div>
+          <div id="xrh-ad-grid" style="flex:1;overflow-y:auto;max-height:240px;display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:6px;padding:4px 2px;border:1px solid #e4e4e7;border-radius:8px;background:#fafafa;">
+            ${targets.map((t) => `<label class="xrh-ai-ses-chip ${selectedIds.has(t.liveId) ? 'is-checked' : ''}" style="font-size:12px;"><input type="checkbox" data-ad-id="${escapeHtml(t.liveId)}" ${selectedIds.has(t.liveId) ? 'checked' : ''} /><span>${escapeHtml(t.display)}</span></label>`).join('')}
+          </div>
+          ${
+            dlStatus.running
+              ? `<div class="xrh-inline-progress" style="margin-top:10px;">
+                   <span class="xrh-progress-text" id="xrh-ad-progress-text">(${dlStatus.done || 0}/${dlStatus.total || 0}) ${escapeHtml(dlStatus.stage || '正在提取音轨…')}</span>
+                   <div class="xrh-progress-bar"><div class="xrh-progress-fill" id="xrh-ad-progress-fill" style="width:${Math.min(100, dlStatus.pct || 0)}%"></div></div>
+                 </div>`
+              : ''
+          }
+          <div class="xrh-alert-actions" style="margin-top:12px;">
+            ${dlStatus.running ? `<button type="button" class="xrh-btn xrh-btn-danger" id="xrh-ad-cancel">取消导出</button>` : ''}
+            <button type="button" class="xrh-btn xrh-btn-primary" id="xrh-ad-start" ${dlStatus.running || selectedIds.size === 0 || !ffInfo.installed ? 'disabled' : ''}>${dlStatus.running ? '正在后台提取…' : `开始导出音频 (${selectedIds.size})`}</button>
+          </div>
+        </div>`;
+
+      back.querySelector('#xrh-ad-close')?.addEventListener('click', () => back.remove());
+      if (prevAudScroll > 0) {
+        const gEl = back.querySelector('#xrh-ad-grid');
+        if (gEl) gEl.scrollTop = prevAudScroll;
+      }
+      back.querySelector('#xrh-ad-sub')?.addEventListener('change', (e) => { includeSub = e.target.checked; });
+      back.querySelector('#xrh-ad-pick-dir')?.addEventListener('click', async () => {
+        const d = await invoke('pick_default_save_dir').catch(() => '');
+        if (d) { saveDir = d; renderModal(); }
+      });
+      back.querySelector('#xrh-ad-ff-install')?.addEventListener('click', async (ev) => {
+        ev.currentTarget.disabled = true;
+        ev.currentTarget.textContent = '安装中…';
+        try {
+          const r = await invoke('install_ffmpeg');
+          showToast(r?.message || 'ffmpeg 安装成功', 'success');
+          ffInfo = await invoke('check_ffmpeg_status').catch(() => ffInfo);
+        } catch (err) {
+          showToast(String(err), 'error');
+        }
+        renderModal();
+      });
+      back.querySelector('#xrh-ad-all')?.addEventListener('click', () => { selectedIds = new Set(targets.map((t) => t.liveId)); renderModal(); });
+      back.querySelector('#xrh-ad-none')?.addEventListener('click', () => { selectedIds.clear(); renderModal(); });
+      back.querySelectorAll('[data-ad-id]').forEach((cb) => cb.addEventListener('change', () => {
+        if (cb.checked) selectedIds.add(cb.dataset.adId); else selectedIds.delete(cb.dataset.adId);
+        renderModal();
+      }));
+      back.querySelector('#xrh-ad-cancel')?.addEventListener('click', () => invoke('cancel_bg_video_download').catch(() => {}));
+      back.querySelector('#xrh-ad-start')?.addEventListener('click', async () => {
+        if (!saveDir) {
+          const d = await invoke('pick_default_save_dir').catch(() => '');
+          if (!d) return;
+          saveDir = d;
+        }
+        const pickedTargets = targets.filter((t) => selectedIds.has(t.liveId)).map((t) => ({
+          liveId: t.liveId,
+          label: t.label,
+          streamIndices: [0],
+        }));
+        try {
+          dlStatus = await invoke('start_bg_video_download', {
+            courseName: course.courseName,
+            saveDir,
+            layout: 'audio_only',
+            includeSubtitle: includeSub,
+            items: pickedTargets,
+          });
+          showToast(`已启动后台音轨提取（共 ${pickedTargets.length} 个小节，输出 .m4a）`, 'info');
           renderModal();
         } catch (err) {
           showToast(String(err), 'error');

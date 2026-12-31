@@ -1201,6 +1201,98 @@
     }
   }
 
+  async function openPlayerAudioExportModal() {
+    document.getElementById('xrhp-dl-aud-modal')?.remove();
+    const invoke = getInvoke();
+    if (!invoke) return;
+    const curLiveId = getCurrentLiveId();
+    const curEntry = directory.find((d) => String(d.liveId) === String(curLiveId));
+    const curLabel = curEntry ? curEntry.label : `课时_${curLiveId || 'live'}`;
+    let [saveDir, ffInfo, dlStatus] = await Promise.all([
+      invoke('get_default_save_dir').catch(() => ''),
+      invoke('check_ffmpeg_status').catch(() => ({ installed: false, path: '' })),
+      invoke('get_bg_video_download_status').catch(() => ({ running: false })),
+    ]);
+    let includeSub = false;
+
+    const m = document.createElement('div');
+    m.id = 'xrhp-dl-aud-modal';
+    m.className = 'xrhp-ppt-modal-backdrop';
+    m.addEventListener('click', (e) => { if (e.target === m) m.remove(); });
+
+    const renderM = () => {
+      m.innerHTML = `
+        <div class="xrhp-ppt-modal-dialog" style="width:min(540px,94vw);height:auto;">
+          <div class="xrhp-sub-header" style="padding:14px 20px;border-bottom:1px solid #e4e4e7;margin:0;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;">导出音频 · ${escapeHtml(curLabel)}</h3>
+              <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:500;">无损直拷 .m4a</span>
+            </div>
+            <button type="button" class="xrhp-btn xrhp-btn-ghost xrhp-btn-sm" id="xrhp-ad-close">关闭</button>
+          </div>
+          <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#475569;">
+              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" id="xrhp-ad-sub" ${includeSub ? 'checked' : ''} /> 同时导出同名字幕 .vtt</label>
+              <div style="display:inline-flex;align-items:center;gap:6px;">
+                <span>${ffInfo.installed ? 'ffmpeg 已就绪' : '需安装 ffmpeg'}</span>
+                ${!ffInfo.installed ? `<button type="button" class="xrhp-btn xrhp-btn-secondary xrhp-btn-sm" id="xrhp-ad-ff">一键安装</button>` : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input style="flex:1;height:32px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;" readonly value="${escapeHtml(saveDir || '未选择目录')}" />
+              <button type="button" class="xrhp-btn xrhp-btn-secondary xrhp-btn-sm" id="xrhp-ad-dir">更改位置…</button>
+            </div>
+            ${dlStatus.running ? `<div style="font-size:12px;color:#1d4ed8;">${escapeHtml(dlStatus.stage || '正在提取音轨…')} (${dlStatus.pct || 0}%)</div>` : ''}
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+              ${dlStatus.running ? `<button type="button" class="xrhp-btn xrhp-btn-secondary xrhp-btn-sm" id="xrhp-ad-cancel">取消导出</button>` : ''}
+              <button type="button" class="xrhp-btn xrhp-btn-primary xrhp-btn-sm" id="xrhp-ad-start" ${dlStatus.running || !curLiveId || !ffInfo.installed ? 'disabled' : ''}>${dlStatus.running ? '正在后台提取…' : '开始导出音频'}</button>
+            </div>
+          </div>
+        </div>`;
+      m.querySelector('#xrhp-ad-close')?.addEventListener('click', () => m.remove());
+      m.querySelector('#xrhp-ad-sub')?.addEventListener('change', (e) => { includeSub = e.target.checked; });
+      m.querySelector('#xrhp-ad-dir')?.addEventListener('click', async () => {
+        const d = await invoke('pick_default_save_dir').catch(() => '');
+        if (d) { saveDir = d; renderM(); }
+      });
+      m.querySelector('#xrhp-ad-ff')?.addEventListener('click', async (ev) => {
+        ev.currentTarget.disabled = true;
+        ev.currentTarget.textContent = '安装中…';
+        try {
+          const r = await invoke('install_ffmpeg');
+          showToast(r?.message || 'ffmpeg 安装成功');
+          ffInfo = await invoke('check_ffmpeg_status').catch(() => ffInfo);
+        } catch (err) {
+          showToast(String(err));
+        }
+        renderM();
+      });
+      m.querySelector('#xrhp-ad-cancel')?.addEventListener('click', () => invoke('cancel_bg_video_download').catch(() => {}));
+      m.querySelector('#xrhp-ad-start')?.addEventListener('click', async () => {
+        if (!saveDir) {
+          const d = await invoke('pick_default_save_dir').catch(() => '');
+          if (!d) return;
+          saveDir = d;
+        }
+        try {
+          dlStatus = await invoke('start_bg_video_download', {
+            courseName: meta.courseName || '课程',
+            saveDir,
+            layout: 'audio_only',
+            includeSubtitle: includeSub,
+            items: [{ liveId: curLiveId, label: sanitizeFilename(curLabel), streamIndices: [0] }],
+          });
+          showToast('已启动后台无损音轨提取 (.m4a)');
+          m.remove();
+        } catch (err) {
+          showToast(`启动导出失败：${err}`);
+        }
+      });
+    };
+    (document.fullscreenElement || root).appendChild(m);
+    renderM();
+  }
+
   async function openDownloadSubtitleModal() {
     document.getElementById('xrhp-dl-sub-modal')?.remove();
     const invoke = getInvoke();

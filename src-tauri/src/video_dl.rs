@@ -394,6 +394,33 @@ fn merge_side_by_side(ffmpeg: &Path, left: &Path, right: &Path, output: &Path) -
     run_ff("libx264").map_err(|e| format!("左右并排合成失败: {e}"))
 }
 
+fn extract_audio_copy(ffmpeg: &Path, input: &Path, output: &Path) -> Result<(), String> {
+    let run_ff = |extra_args: &[&str]| -> Result<(), String> {
+        let mut cmd = Command::new(ffmpeg);
+        cmd.arg("-y").arg("-i").arg(input.to_string_lossy().as_ref()).arg("-vn");
+        cmd.args(extra_args);
+        cmd.arg("-movflags").arg("+faststart").arg(output.to_string_lossy().as_ref());
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        let out = cmd.output().map_err(|e| format!("启动 ffmpeg 提取音轨失败: {e}"))?;
+        if out.status.success() && output.exists() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .rev()
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" "))
+        }
+    };
+    // Prefer zero-reencode lossless audio stream copy; fallback to AAC only if container rejects codec
+    if run_ff(&["-c:a", "copy"]).is_ok() {
+        return Ok(());
+    }
+    run_ff(&["-c:a", "aac", "-b:a", "128k"]).map_err(|e| format!("音轨提取失败: {e}"))
+}
+
 #[tauri::command]
 async fn start_bg_video_download(
     window: WebviewWindow,
@@ -461,7 +488,59 @@ async fn start_bg_video_download(
                 item.stream_indices.clone()
             };
 
-            if layout == "side_by_side" && picked.len() >= 2 && fetched.urls.len() > 1 {
+            if layout == "audio_only" {
+                let Some(ref ff_exe) = ff else {
+                    let msg = format!("{}：提取音轨需要 ffmpeg，请先点击「一键安装 ffmpeg」", item.label);
+                    append_log_internal("ERROR", "video_dl", &item.live_id, &msg);
+                    if let Ok(mut g) = bg_dl_status().lock() { g.errors.push(msg); }
+                    break;
+                };
+                let si = picked.first().copied().unwrap_or(0).min(fetched.urls.len() - 1);
+                let u = fetched.urls[si].clone();
+                let tmp_mp4 = target_dir.join(format!("{base_name}_tmp_audio.mp4"));
+                let out_m4a = target_dir.join(format!("{base_name}.m4a"));
+                let tmp_c = tmp_mp4.clone();
+                let win_c = win.clone();
+                let lbl_c = format!("{} (准备音频数据)", item.label);
+                let dl_r = tauri::async_runtime::spawn_blocking(move || download_file_range(&u, &tmp_c, &win_c, &lbl_c)).await;
+                match dl_r {
+                    Ok(Ok(())) => {
+                        if let Ok(mut g) = bg_dl_status().lock() {
+                            g.stage = format!("正在直拷提取 {} 音轨 (.m4a)…", item.label);
+                            g.pct = 98;
+                            let _ = win.emit("bg-dl-status", g.clone());
+                        }
+                        let ff_c = ff_exe.clone();
+                        let in_c = tmp_mp4.clone();
+                        let out_c = out_m4a.clone();
+                        let ex_r = tauri::async_runtime::spawn_blocking(move || extract_audio_copy(&ff_c, &in_c, &out_c)).await;
+                        let _ = fs::remove_file(&tmp_mp4);
+                        match ex_r {
+                            Ok(Ok(())) => {
+                                if let Ok(mut g) = bg_dl_status().lock() {
+                                    g.saved_files.push(out_m4a.to_string_lossy().to_string());
+                                }
+                            }
+                            Ok(Err(e)) => {
+                                let msg = format!("{}：{e}", item.label);
+                                append_log_internal("ERROR", "video_dl", &item.live_id, &msg);
+                                if let Ok(mut g) = bg_dl_status().lock() { g.errors.push(msg); }
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        let _ = fs::remove_file(&tmp_mp4);
+                        if e.contains("__CANCELLED__") { break; }
+                        let msg = format!("{}：{e}", item.label);
+                        append_log_internal("ERROR", "video_dl", &item.live_id, &msg);
+                        if let Ok(mut g) = bg_dl_status().lock() { g.errors.push(msg); }
+                    }
+                    Err(_) => {
+                        let _ = fs::remove_file(&tmp_mp4);
+                    }
+                }
+            } else if layout == "side_by_side" && picked.len() >= 2 && fetched.urls.len() > 1 {
                 let li = picked[0].min(fetched.urls.len() - 1);
                 let ri = picked[1].min(fetched.urls.len() - 1);
                 let left_url = fetched.urls[li].clone();

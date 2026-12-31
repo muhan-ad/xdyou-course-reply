@@ -207,6 +207,111 @@
     }
   }
 
+  function openPptSlideLightbox(startIdx) {
+    const pv = state.pptHub.preview;
+    const slides = pv?.slides || [];
+    if (!slides.length) return;
+    document.getElementById('xrh-ph-lightbox')?.remove();
+    let curIdx = Math.max(0, Math.min(slides.length - 1, Number(startIdx) || 0));
+
+    const lb = document.createElement('div');
+    lb.id = 'xrh-ph-lightbox';
+    lb.className = 'xrh-alert-backdrop';
+    lb.style.cssText = 'position:fixed;inset:0;z-index:2147483650;background:rgba(9,9,11,0.86);backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:12px;';
+
+    const close = () => {
+      lb.remove();
+      window.removeEventListener('keydown', onKey);
+    };
+
+    const syncGridTile = (sid, isNowSel) => {
+      const tile = root.querySelector(`[data-ph-slide="${CSS.escape(sid)}"]`);
+      if (tile) {
+        tile.classList.toggle('is-selected', isNowSel);
+        tile.classList.toggle('is-excluded', !isNowSel);
+        if (isNowSel) {
+          tile.classList.remove('is-ai-excluded');
+          tile.querySelector('.xrh-ph-ai-tag')?.remove();
+        }
+        const chk = tile.querySelector('.xrh-ph-check');
+        if (chk) chk.innerHTML = isNowSel ? '&#10003;' : '';
+      }
+      const cntEl = root.querySelector('#xrh-ph-sel-count');
+      if (cntEl) cntEl.textContent = `已选 ${(state.pptHub.previewSelectedIds || []).length} / ${slides.length} 页`;
+      const pdfBtn = root.querySelector('#xrh-ph-export-pdf');
+      if (pdfBtn) pdfBtn.disabled = (state.pptHub.previewSelectedIds || []).length === 0;
+    };
+
+    const renderLb = () => {
+      const s = slides[curIdx];
+      const selSet = new Set(state.pptHub.previewSelectedIds || []);
+      const isSel = selSet.has(s.id);
+      const aiReason = state.pptHub.aiExcludedMap?.[s.id];
+      lb.innerHTML = `
+        <div style="width:min(1080px,94vw);display:flex;align-items:center;justify-content:space-between;gap:10px;color:#fff;font-size:13px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>#${curIdx + 1} / ${slides.length}</strong>
+            <span style="color:#d4d4d8;">${escapeHtml(s.time_label || '')}</span>
+            ${!isSel && aiReason ? `<span style="padding:2px 8px;border-radius:999px;background:rgba(124,58,237,0.85);font-size:11px;">AI 辅助筛选：${escapeHtml(aiReason)}</span>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="xrh-btn xrh-btn-sm ${isSel ? 'xrh-btn-secondary' : 'xrh-btn-primary'}" id="xrh-lb-toggle">${isSel ? '标为废页 (Space)' : '恢复保留 (Space)'}</button>
+            <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-lb-prev" ${curIdx <= 0 ? 'disabled' : ''}>← 上一页</button>
+            <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-lb-next" ${curIdx >= slides.length - 1 ? 'disabled' : ''}>下一页 →</button>
+            <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" id="xrh-lb-close" style="color:#fff;">关闭 (Esc)</button>
+          </div>
+        </div>
+        <div style="max-width:94vw;max-height:80vh;display:flex;align-items:center;justify-content:center;">
+          <img id="xrh-lb-img" src="${s.thumb || ''}" alt="第${curIdx + 1}页" style="max-width:94vw;max-height:80vh;border-radius:10px;box-shadow:0 24px 60px rgba(0,0,0,0.5);background:#000;object-fit:contain;${isSel ? '' : 'opacity:0.65;filter:grayscale(0.5);'}" />
+        </div>`;
+
+      lb.querySelector('#xrh-lb-close')?.addEventListener('click', close);
+      lb.querySelector('#xrh-lb-prev')?.addEventListener('click', () => { if (curIdx > 0) { curIdx--; renderLb(); } });
+      lb.querySelector('#xrh-lb-next')?.addEventListener('click', () => { if (curIdx < slides.length - 1) { curIdx++; renderLb(); } });
+      lb.querySelector('#xrh-lb-toggle')?.addEventListener('click', () => {
+        const set = new Set(state.pptHub.previewSelectedIds || []);
+        const nextSel = !set.has(s.id);
+        if (nextSel) { set.add(s.id); delete state.pptHub.aiExcludedMap[s.id]; }
+        else set.delete(s.id);
+        state.pptHub.previewSelectedIds = [...set];
+        persistPptHubAiFilter();
+        syncGridTile(s.id, nextSel);
+        renderLb();
+      });
+
+      const fullPath = s.path || s.filePath || '';
+      if (fullPath && !s._fullDataUrl) {
+        const reqIdx = curIdx;
+        getInvoke()?.('read_image_data_url', { path: fullPath })
+          .then((url) => {
+            if (!url) return;
+            s._fullDataUrl = url;
+            if (lb.isConnected && curIdx === reqIdx) {
+              const imgEl = lb.querySelector('#xrh-lb-img');
+              if (imgEl) imgEl.src = url;
+            }
+          })
+          .catch(() => {});
+      } else if (s._fullDataUrl) {
+        const imgEl = lb.querySelector('#xrh-lb-img');
+        if (imgEl) imgEl.src = s._fullDataUrl;
+      }
+    };
+
+    const onKey = (ev) => {
+      if (!lb.isConnected) { window.removeEventListener('keydown', onKey); return; }
+      if (ev.key === 'Escape') { ev.preventDefault(); close(); }
+      else if (ev.key === 'ArrowLeft' && curIdx > 0) { ev.preventDefault(); curIdx--; renderLb(); }
+      else if (ev.key === 'ArrowRight' && curIdx < slides.length - 1) { ev.preventDefault(); curIdx++; renderLb(); }
+      else if (ev.key === ' ') { ev.preventDefault(); lb.querySelector('#xrh-lb-toggle')?.click(); }
+    };
+
+    lb.addEventListener('click', (e) => { if (e.target === lb) close(); });
+    window.addEventListener('keydown', onKey);
+    document.body.appendChild(lb);
+    renderLb();
+  }
+
   function renderPptHubPreviewPanel() {
     const ph = state.pptHub;
     const pv = ph.preview;
@@ -225,7 +330,10 @@
               ${s.is_brief ? '<span class="xrh-ph-brief-tag">闪现页</span>' : ''}
               ${isAiExcl ? '<span class="xrh-ph-ai-tag">AI 辅助筛选</span>' : ''}
             </div>
-            <div class="xrh-ph-meta">#${idx + 1} · ${escapeHtml(s.time_label || '')}${isAiExcl && aiReason ? ` · <span style="color:#7c3aed;font-weight:600;">${escapeHtml(aiReason)}</span>` : ''}</div>
+            <div class="xrh-ph-meta" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${idx + 1} · ${escapeHtml(s.time_label || '')}${isAiExcl && aiReason ? ` · <span style="color:#7c3aed;font-weight:600;">${escapeHtml(aiReason)}</span>` : ''}</span>
+              <button type="button" class="xrh-btn xrh-btn-ghost xrh-btn-sm" data-ph-zoom-idx="${idx}" style="height:22px;padding:0 7px;font-size:11px;flex-shrink:0;">预览</button>
+            </div>
           </div>`;
       })
       .join('');
@@ -235,7 +343,7 @@
           <div class="xrh-ph-modal-head">
             <div>
               <strong style="font-size:15px;color:#09090b;">预览筛选 · ${escapeHtml(pv.courseName)} · ${escapeHtml(pv.label)}</strong>
-              <span class="xrh-hm-stat" style="margin-left:8px;">已选 ${selSet.size} / ${pv.slides.length} 页</span>
+              <span class="xrh-hm-stat" id="xrh-ph-sel-count" style="margin-left:8px;">已选 ${selSet.size} / ${pv.slides.length} 页</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               <button type="button" class="xrh-btn xrh-btn-secondary xrh-btn-sm" id="xrh-ph-ai-filter" ${ph.aiFiltering ? 'disabled' : ''}>${ph.aiFiltering ? escapeHtml(ph.aiProgText || 'AI 筛选中…') : '开始进行AI筛选'}</button>

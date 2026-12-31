@@ -10,6 +10,10 @@
     const prevGridEl = root.querySelector('.xrh-ai-ses-grid');
     const shouldRestoreGridScroll = Boolean(prevGridEl && curGridKey && render._lastGridKey === curGridKey && prevTab === state.activeTab);
     const savedGridScrollTop = shouldRestoreGridScroll ? prevGridEl.scrollTop : 0;
+    const prevPptBody = root.querySelector('.xrh-ph-modal-body');
+    const savedPptScrollTop = prevPptBody ? prevPptBody.scrollTop : 0;
+    const sameViewKey = prevTab === state.activeTab && render._lastSelectedCourseKey === state.selectedCourseKey;
+    const savedWinScrollY = sameViewKey ? (window.scrollY || document.documentElement.scrollTop || 0) : 0;
     const selectedCourse = state.selectedCourseKey ? state.courses.find((c) => c.key === state.selectedCourseKey) || null : null;
     const pct = state.progressTotal ? Math.round((state.progressDone / state.progressTotal) * 100) : 0;
 
@@ -60,9 +64,17 @@
 
     render._lastTab = state.activeTab;
     render._lastGridKey = curGridKey;
+    render._lastSelectedCourseKey = state.selectedCourseKey;
     if (shouldRestoreGridScroll && savedGridScrollTop > 0) {
       const nextGridEl = root.querySelector('.xrh-ai-ses-grid');
       if (nextGridEl) nextGridEl.scrollTop = savedGridScrollTop;
+    }
+    if (savedPptScrollTop > 0) {
+      const nextPptBody = root.querySelector('.xrh-ph-modal-body');
+      if (nextPptBody) nextPptBody.scrollTop = savedPptScrollTop;
+    }
+    if (sameViewKey && savedWinScrollY > 0) {
+      window.scrollTo(0, savedWinScrollY);
     }
   }
 
@@ -366,7 +378,7 @@
 
   // Guard demo course buttons so clicking them never triggers real API calls
   root.addEventListener('click', (e) => {
-    const demoBtn = e.target.closest(`[data-play-key="${DEMO_COURSE_KEY}"], [data-dir-key="${DEMO_COURSE_KEY}"], [data-export-key="${DEMO_COURSE_KEY}"], [data-dl-vid-key="${DEMO_COURSE_KEY}"]`);
+    const demoBtn = e.target.closest(`[data-play-key="${DEMO_COURSE_KEY}"], [data-dir-key="${DEMO_COURSE_KEY}"], [data-export-key="${DEMO_COURSE_KEY}"], [data-dl-video-key="${DEMO_COURSE_KEY}"], [data-dl-audio-key="${DEMO_COURSE_KEY}"]`);
     if (demoBtn) {
       e.preventDefault();
       e.stopPropagation();
@@ -549,15 +561,41 @@
       showToast('PPT 历史记录已刷新', 'success');
       render();
     });
+    root.querySelectorAll('[data-ph-zoom-idx]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPptSlideLightbox(Number(btn.dataset.phZoomIdx) || 0);
+      });
+    });
     root.querySelectorAll('[data-ph-slide]').forEach((tile) => {
-      tile.addEventListener('click', () => {
+      tile.addEventListener('click', (e) => {
+        if (e.target.closest('[data-ph-zoom-idx]')) return;
         const sid = tile.dataset.phSlide;
         const set = new Set(state.pptHub.previewSelectedIds || []);
-        if (set.has(sid)) set.delete(sid);
-        else { set.add(sid); delete state.pptHub.aiExcludedMap[sid]; }
+        const isNowSel = !set.has(sid);
+        if (isNowSel) {
+          set.add(sid);
+          delete state.pptHub.aiExcludedMap[sid];
+        } else {
+          set.delete(sid);
+        }
         state.pptHub.previewSelectedIds = [...set];
         persistPptHubAiFilter();
-        render();
+        // Update card DOM in-place so scroll position never jumps back to top
+        tile.classList.toggle('is-selected', isNowSel);
+        tile.classList.toggle('is-excluded', !isNowSel);
+        if (isNowSel) {
+          tile.classList.remove('is-ai-excluded');
+          tile.querySelector('.xrh-ph-ai-tag')?.remove();
+        }
+        const chk = tile.querySelector('.xrh-ph-check');
+        if (chk) chk.innerHTML = isNowSel ? '&#10003;' : '';
+        const total = (state.pptHub.preview?.slides || []).length;
+        const cntEl = root.querySelector('#xrh-ph-sel-count');
+        if (cntEl) cntEl.textContent = `已选 ${set.size} / ${total} 页`;
+        const pdfBtn = root.querySelector('#xrh-ph-export-pdf');
+        if (pdfBtn) pdfBtn.disabled = set.size === 0;
       });
     });
     root.querySelector('#xrh-ph-sel-all')?.addEventListener('click', () => {
@@ -892,6 +930,13 @@
         e.stopPropagation();
         const c = state.courses.find((x) => x.key === btn.dataset.dlVideoKey);
         if (c) openHomeVideoDownloadModal(c);
+      });
+    });
+    root.querySelectorAll('.xrh-dl-audio-course').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const c = state.courses.find((x) => x.key === btn.dataset.dlAudioKey);
+        if (c) openHomeAudioExportModal(c);
       });
     });
     root.querySelectorAll('.xrh-open-detail').forEach((btn) => {

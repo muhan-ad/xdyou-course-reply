@@ -455,6 +455,7 @@
         <div class="xrhp-sub-actions">
           <button id="xrhp-open-dl-sub" class="xrhp-btn xrhp-btn-primary xrhp-btn-sm" ${!state.hasSubtitle && directory.length === 0 ? 'disabled' : ''}>${state.exportingAll ? exportAllLabel : '下载字幕'}</button>
           <button id="xrhp-open-dl-vid" class="xrhp-btn xrhp-btn-secondary xrhp-btn-sm" type="button">下载视频</button>
+          <button id="xrhp-open-dl-aud" class="xrhp-btn xrhp-btn-secondary xrhp-btn-sm" type="button">导出音频</button>
         </div>
       </div>
       ${bodyHtml}
@@ -469,6 +470,9 @@
     });
     subtitleCard.querySelector('#xrhp-open-dl-vid')?.addEventListener('click', () => {
       openPlayerVideoDownloadModal();
+    });
+    subtitleCard.querySelector('#xrhp-open-dl-aud')?.addEventListener('click', () => {
+      openPlayerAudioExportModal();
     });
     subtitleCard.querySelector('#xrhp-toggle-ppt-sub')?.addEventListener('click', async () => {
       state.pptOpen = !state.pptOpen;

@@ -102,12 +102,13 @@
     document.body.appendChild(back);
 
     const renderImport = () => {
+      const prevImpScroll = back.querySelector('#xrh-imp-list')?.scrollTop || 0;
       const selCnt = matched.filter((m) => m.checked && m.target).length;
       back.innerHTML = `
         <div class="xrh-alert-dialog" style="width:min(680px,92vw);max-height:84vh;display:flex;flex-direction:column;">
           <div class="xrh-alert-title">导入字幕分享包（共 ${matched.length} 节）</div>
           <div class="xrh-alert-desc">默认仅勾选「本地缺失」课次；本地已有字幕默认跳过，可手动勾选覆盖。</div>
-          <div style="flex:1;overflow-y:auto;max-height:300px;display:flex;flex-direction:column;gap:6px;padding:6px;border:1px solid #e4e4e7;border-radius:8px;background:#fafafa;margin-top:8px;">
+          <div id="xrh-imp-list" style="flex:1;overflow-y:auto;max-height:300px;display:flex;flex-direction:column;gap:6px;padding:6px;border:1px solid #e4e4e7;border-radius:8px;background:#fafafa;margin-top:8px;">
             ${matched.map((m, idx) => `
               <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:7px;background:#fff;border:1px solid #e4e4e7;font-size:12.5px;opacity:${m.target ? 1 : 0.55};">
                 <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
@@ -123,6 +124,10 @@
           </div>
         </div>`;
       back.querySelector('#xrh-imp-cancel')?.addEventListener('click', () => back.remove());
+      if (prevImpScroll > 0) {
+        const lEl = back.querySelector('#xrh-imp-list');
+        if (lEl) lEl.scrollTop = prevImpScroll;
+      }
       back.querySelectorAll('[data-imp-idx]').forEach((cb) => cb.addEventListener('change', () => {
         matched[Number(cb.dataset.impIdx)].checked = cb.checked;
         renderImport();
@@ -180,6 +185,7 @@
     back.className = 'xrh-alert-backdrop';
 
     function renderHomeDl() {
+      const prevDlScroll = back.querySelector('.xrh-dl-grid')?.scrollTop || 0;
       const checksHtml = targets.map((s) => {
         const id = String(s.primaryId);
         const checked = selectedIds.has(id);
@@ -216,6 +222,10 @@
         </div>`;
 
       back.querySelector('#xrh-hdl-close')?.addEventListener('click', () => back.remove());
+      if (prevDlScroll > 0) {
+        const gEl = back.querySelector('.xrh-dl-grid');
+        if (gEl) gEl.scrollTop = prevDlScroll;
+      }
       back.querySelectorAll('[data-hdl-live]').forEach((cb) => {
         cb.addEventListener('change', () => {
           const id = cb.dataset.hdlLive;
@@ -252,23 +262,23 @@
             const idx = cursor++;
             const s = chosen[idx];
             const periods = getSessionPlayablePeriods(s);
-            const allCues = [];
+            const periodTexts = [];
             let firstErr = null;
             for (const p of periods) {
               const resp = await sendRuntimeMessage({ type: 'XRH_FETCH_SUBTITLE_FOR_LIVE', liveId: p.id });
               if (resp?.ok && resp.hasSubtitle && resp.vtt) {
                 const cues = parseVtt(resp.vtt);
-                if (periods.length > 1 && p.jie) {
-                  allCues.push({ time: `第${p.jie}节`, text: `--- 第${s.week}周第${p.jie}节${p.timeStr ? ` (${p.timeStr})` : ''} ---` });
+                const cleaned = cues.map((c) => cleanSubtitleText(c.text)).filter(Boolean).join(' ');
+                if (cleaned) {
+                  periodTexts.push(periods.length > 1 && p.jie ? `### 第${p.jie}节\n\n${cleaned}` : cleaned);
                 }
-                allCues.push(...cues);
               } else if (!resp?.ok && !firstErr) {
                 firstErr = resp?.error || '读取失败';
               }
             }
-            results[idx] = allCues.length > 0
-              ? { session: s, cues: allCues, error: null }
-              : { session: s, cues: [], error: firstErr };
+            results[idx] = periodTexts.length > 0
+              ? { session: s, text: periodTexts.join('\n\n'), error: null }
+              : { session: s, text: '', error: firstErr };
             state.exportDone++;
             root.querySelectorAll(`[data-export-key="${CSS.escape(course.key)}"]`).forEach((b) => {
               b.textContent = `${state.exportDone}/${state.exportTotal}`;
@@ -277,23 +287,18 @@
         }
         await Promise.all(Array.from({ length: 3 }, () => worker()));
 
-        const withSub = results.filter((r) => r.cues.length > 0);
+        const withSub = results.filter((r) => r.text);
         const sections = results.map((r) => {
           const s = r.session;
-          const heading = `## 第${s.week}周：${s.weekDayLabel || ''}（${[s.dateStr, s.sectionLabel, s.place].filter(Boolean).join(' · ')}）`;
-          if (r.cues.length > 0) return `${heading}\n\n${r.cues.map((c) => `- **[${c.time}]** ${c.text}`).join('\n')}`;
-          return `${heading}\n\n> ${r.error ? '提取失败：' + r.error : '本节暂无官方字幕'}`;
+          const heading = `## 第${s.week}周 ${s.weekDayLabel || ''} ${s.sectionLabel || ''}`.trim();
+          if (r.text) return `${heading}\n\n${r.text}`;
+          return `${heading}\n\n> ${r.error ? '提取失败：' + r.error : '本节暂无字幕'}`;
         });
         const filename = chosen.length === 1
           ? `${sanitizeFilename(course.courseName)}_第${chosen[0].week}周${sanitizeFilename(chosen[0].sectionLabel || '')}.md`
           : `${sanitizeFilename(course.courseName)}_字幕汇总(${chosen.length}节).md`;
         const md = [
-          `# ${course.courseName} - 课程字幕汇总`,
-          '',
-          `- 导出时间：${new Date().toLocaleString('zh-CN')}`,
-          `- 已提取字幕：${withSub.length} / ${chosen.length} 节`,
-          '',
-          '---',
+          `# ${course.courseName} - 课程字幕`,
           '',
           sections.join('\n\n---\n\n'),
           '',
@@ -347,23 +352,23 @@
         const idx = cursor++;
         const s = targets[idx];
         const periods = getSessionPlayablePeriods(s);
-        const allCues = [];
+        const periodTexts = [];
         let firstErr = null;
         for (const p of periods) {
           const resp = await sendRuntimeMessage({ type: 'XRH_FETCH_SUBTITLE_FOR_LIVE', liveId: p.id });
           if (resp?.ok && resp.hasSubtitle && resp.vtt) {
             const cues = parseVtt(resp.vtt);
-            if (periods.length > 1 && p.jie) {
-              allCues.push({ time: `第${p.jie}节`, text: `--- 第${s.week}周第${p.jie}节${p.timeStr ? ` (${p.timeStr})` : ''} ---` });
+            const cleaned = cues.map((c) => cleanSubtitleText(c.text)).filter(Boolean).join(' ');
+            if (cleaned) {
+              periodTexts.push(periods.length > 1 && p.jie ? `### 第${p.jie}节\n\n${cleaned}` : cleaned);
             }
-            allCues.push(...cues);
           } else if (!resp?.ok && !firstErr) {
             firstErr = resp?.error || '读取失败';
           }
         }
-        results[idx] = allCues.length > 0
-          ? { session: s, cues: allCues, error: null }
-          : { session: s, cues: [], error: firstErr };
+        results[idx] = periodTexts.length > 0
+          ? { session: s, text: periodTexts.join('\n\n'), error: null }
+          : { session: s, text: '', error: firstErr };
         state.exportDone++;
         root.querySelectorAll(`[data-export-key="${CSS.escape(course.key)}"]`).forEach((b) => {
           b.textContent = `提取字幕 (${state.exportDone}/${state.exportTotal})…`;
@@ -372,21 +377,16 @@
     }
     await Promise.all(Array.from({ length: 3 }, () => worker()));
 
-    const withSub = results.filter((r) => r.cues.length > 0);
+    const withSub = results.filter((r) => r.text);
     const sections = results.map((r) => {
       const s = r.session;
-      const heading = `## 第${s.week}周：${s.weekDayLabel || ''}（${[s.dateStr, s.sectionLabel, s.place].filter(Boolean).join(' · ')}）`;
-      if (r.cues.length > 0) return `${heading}\n\n${r.cues.map((c) => `- **[${c.time}]** ${c.text}`).join('\n')}`;
-      return `${heading}\n\n> ${r.error ? '提取失败：' + r.error : '本节暂无官方字幕'}`;
+      const heading = `## 第${s.week}周 ${s.weekDayLabel || ''} ${s.sectionLabel || ''}`.trim();
+      if (r.text) return `${heading}\n\n${r.text}`;
+      return `${heading}\n\n> ${r.error ? '提取失败：' + r.error : '本节暂无字幕'}`;
     });
 
     const md = [
-      `# ${course.courseName} - 全课程字幕汇总`,
-      '',
-      `- 导出时间：${new Date().toLocaleString('zh-CN')}`,
-      `- 已提取字幕：${withSub.length} / ${targets.length} 节`,
-      '',
-      '---',
+      `# ${course.courseName} - 全课程字幕`,
       '',
       sections.join('\n\n---\n\n'),
       '',
