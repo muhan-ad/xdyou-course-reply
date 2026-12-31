@@ -53,7 +53,7 @@ cargo build --release --manifest-path src-tauri/Cargo.toml
 
 
 ## 下载方式
-1.复制给ai：为我下载GitHub上的https://github.com/muhan-ad/xdyou-course-reply ，安装到我的本地，创建桌面快捷方式
+1.复制给ai：为我下载GitHub上的https://github.com/muhan-ad/xdyou-course-reply ，安装到我的本地，创建桌面快捷方式<br/>
 2.在[安装包发布页](https://github.com/muhan-ad/xdyou-course-reply/releases) ，下载最新的windows安装包（exe后缀）
 
 
